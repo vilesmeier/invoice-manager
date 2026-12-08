@@ -1,6 +1,6 @@
 {
   "name": "invoice-ledger",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "中文自托管发票管理与报销台账（第一阶段：SQLite + PDF 文字层）",
@@ -17,18 +17,32 @@
     "seed": "node scripts/seed-demo.mjs",
     "backup": "node scripts/backup.mjs",
     "restore": "node scripts/restore.mjs",
-    "verify-backup": "node scripts/verify-backup.mjs"
+    "verify-backup": "node scripts/verify-backup.mjs",
+    "pg:serve": "node scripts/pg-local.mjs serve",
+    "pg:info": "node scripts/pg-local.mjs info",
+    "test:pg": "node --test --test-isolation=none tests/postgres.test.ts",
+    "migrate:pg": "node scripts/migrate-sqlite-to-pg.mjs",
+    "backup:pg": "node scripts/backup-pg.mjs",
+    "restore:pg": "node scripts/restore-pg.mjs",
+    "verify-backup:pg": "node scripts/verify-pg-backup.mjs",
+    "samples:scanned": "node scripts/make-scanned-samples.mjs"
   },
   "dependencies": {
     "express": "^5.3.0",
     "multer": "^2.5.0",
-    "pdfjs-dist": "^5.4.149"
+    "openid-client": "^6.9.1",
+    "pdfjs-dist": "^5.4.149",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
+    "@embedded-postgres/windows-x64": "^17.12.0-beta.19",
+    "@napi-rs/canvas": "^1.2.1",
     "@types/express": "^5.0.6",
     "@types/multer": "^2.3.0",
     "@types/node": "^26.6.11",
     "@types/pdfkit": "^0.17.7",
+    "@types/pg": "^8.23.1",
+    "oidc-provider": "^9.16.1",
     "pdfkit": "^0.17.2",
     "typescript": "^7.0.2"
   }

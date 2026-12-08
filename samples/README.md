@@ -36,8 +36,16 @@ SIL Open Font License 1.1 发布，详见根目录 [NOTICE.md](../NOTICE.md)。
 | `vat-electronic-normal-hotel.pdf` | 增值税电子普通发票 | 发票代码 `044001900111` + 号码 `12345678`，价税合计 318.00 |
 | `digital-special-red.pdf` | 红字数电专票 | 价税合计 -113.00，验证负数 |
 | `duplicate-race-a.pdf` / `duplicate-race-b.pdf` | 数电普通发票 | 同票号 `25312000000077778888`、不同字节，用于并发确认 |
-| `scanned-no-text.pdf` | 扫描件样式 | 无文字层，触发「识别失败 / 手工录入」路径 |
-| `manifest.json` | — | 每个文件的 SHA-256、期望字段与金额 |
+| `scanned-no-text.pdf` | 扫描件样式 | 无文字层、无图像对象，触发「识别失败 / 手工录入」路径 |
+| `scanned-catering.pdf` | 扫描件（数电普票） | 由文本件渲染为图片再嵌入 PDF，用于 OCR 解析 |
+| `scanned-catering-v2.pdf` | 扫描件（同票第二份） | 与上一份字节不同、票号相同，用于 OCR 场景的查重 |
+| `scanned-catering-copy.pdf` | 扫描件改名副本 | 与 `scanned-catering.pdf` 字节相同，用于 SHA-256 查重 |
+| `scanned-red.pdf` | 扫描件（红字负数） | OCR 需识别出 `-113.00` |
+| `scanned-leading-zero.pdf` | 扫描件（前导零票号） | OCR 需保留 `00123456789012345678` |
+| `digital-normal-leading-zero.pdf` | 数电普票（前导零） | 文字层版本的前导零样本 |
+| `manifest.json` | — | 文本样本的 SHA-256、期望字段与金额 |
+
+扫描件样本由 `npm run samples:scanned` 生成（依赖 pdfjs-dist、@napi-rs/canvas 与 pdfkit）。
 
 ## 期望字段（自动化测试使用）
 

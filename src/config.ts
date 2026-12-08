@@ -56,6 +56,7 @@ function resolvedPath(name: string, fallback: string): string {
 }
 
 export type AuthMode = 'local' | 'oidc';
+export type DatabaseDriver = 'sqlite' | 'postgres';
 
 export interface AppConfig {
   readonly env: string;
@@ -64,12 +65,19 @@ export interface AppConfig {
   readonly publicDir: string;
   readonly dataDir: string;
   readonly storageDir: string;
+  readonly appBaseUrl: string;
   readonly db: {
-    readonly driver: 'sqlite';
+    readonly driver: DatabaseDriver;
     readonly sqlitePath: string;
+    readonly postgres: {
+      readonly url: string;
+      readonly ssl: boolean;
+      readonly maxConnections: number;
+    };
   };
   readonly auth: {
     readonly mode: AuthMode;
+    readonly localLoginEnabled: boolean;
     readonly sessionCookieName: string;
     readonly sessionDays: number;
     readonly secureCookie: boolean;
@@ -78,6 +86,9 @@ export interface AppConfig {
       readonly clientId: string;
       readonly clientSecret: string;
       readonly redirectUri: string;
+      readonly scopes: string;
+      readonly bootstrapAdmin: boolean;
+      readonly buttonLabel: string;
     };
   };
   readonly upload: {
@@ -112,10 +123,12 @@ export function loadConfig(): AppConfig {
   loadDotEnv();
 
   const driver = str('DATABASE_DRIVER', 'sqlite').toLowerCase();
-  if (driver !== 'sqlite') {
-    throw new Error(
-      `DATABASE_DRIVER=${driver} 暂未启用：第一阶段仅支持 sqlite，PostgreSQL 将在第二阶段接入。`,
-    );
+  if (driver !== 'sqlite' && driver !== 'postgres') {
+    throw new Error(`DATABASE_DRIVER 只能是 sqlite 或 postgres，当前值：${driver}`);
+  }
+  const databaseUrl = str('DATABASE_URL', '');
+  if (driver === 'postgres' && !databaseUrl) {
+    throw new Error('DATABASE_DRIVER=postgres 时必须配置 DATABASE_URL');
   }
 
   const authMode = str('AUTH_MODE', 'local').toLowerCase();
@@ -133,17 +146,32 @@ export function loadConfig(): AppConfig {
   const dataDir = resolvedPath('DATA_DIR', './data');
   const storageDir = resolvedPath('INVOICE_STORAGE_DIR', resolve(dataDir, 'files'));
   const sqlitePath = resolvedPath('SQLITE_PATH', resolve(dataDir, 'invoice.db'));
+  const host = str('APP_HOST', '127.0.0.1');
+  const port = int('APP_PORT', 8080);
+  const appBaseUrl = str('APP_BASE_URL', `http://${host}:${port}`).replace(/\/$/, '');
+  const oidcRedirectUri = str('OIDC_REDIRECT_URI', `${appBaseUrl}/api/auth/oidc/callback`);
+  const localLoginDefault = authMode === 'local';
 
   return {
     env: str('NODE_ENV', 'development'),
-    host: str('APP_HOST', '127.0.0.1'),
-    port: int('APP_PORT', 8080),
+    host,
+    port,
     publicDir: resolvedPath('PUBLIC_DIR', './public'),
     dataDir,
     storageDir,
-    db: { driver: 'sqlite', sqlitePath },
+    appBaseUrl,
+    db: {
+      driver,
+      sqlitePath,
+      postgres: {
+        url: databaseUrl,
+        ssl: bool('DATABASE_SSL', false),
+        maxConnections: Math.max(1, int('DATABASE_POOL_MAX', 10)),
+      },
+    },
     auth: {
       mode: authMode,
+      localLoginEnabled: bool('LOCAL_LOGIN_ENABLED', localLoginDefault),
       sessionCookieName: str('SESSION_COOKIE_NAME', 'invoice_sid'),
       sessionDays: int('SESSION_DAYS', 14),
       secureCookie: bool('COOKIE_SECURE', false),
@@ -151,7 +179,10 @@ export function loadConfig(): AppConfig {
         issuer: str('OIDC_ISSUER', ''),
         clientId: str('OIDC_CLIENT_ID', ''),
         clientSecret: str('OIDC_CLIENT_SECRET', ''),
-        redirectUri: str('OIDC_REDIRECT_URI', ''),
+        redirectUri: oidcRedirectUri,
+        scopes: str('OIDC_SCOPES', 'openid email profile'),
+        bootstrapAdmin: bool('OIDC_BOOTSTRAP_ADMIN', true),
+        buttonLabel: str('OIDC_BUTTON_LABEL', '使用统一登录'),
       },
     },
     upload: {

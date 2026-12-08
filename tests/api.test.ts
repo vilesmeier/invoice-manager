@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';
+﻿import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import type { Server } from 'node:http';
 import { once } from 'node:events';
@@ -86,6 +86,10 @@ before(async () => {
   workDir = mkdtempSync(join(resolve('tmp'), 'api-test-'));
   mkdirSync(join(workDir, 'files'), { recursive: true });
   process.env.NODE_ENV = 'test';
+  process.env.DATABASE_DRIVER = 'sqlite';
+  process.env.AUTH_MODE = 'local';
+  process.env.LOCAL_LOGIN_ENABLED = 'true';
+  process.env.OCR_ENABLED = 'false';
   process.env.DATA_DIR = workDir;
   process.env.INVOICE_STORAGE_DIR = join(workDir, 'files');
   process.env.SQLITE_PATH = join(workDir, 'test.db');

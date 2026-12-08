@@ -144,7 +144,20 @@ function extractItems(lines: PdfTextLine[]): ParsedItem[] {
     };
 
     const taxCell = take((cell) => MONEY_CELL.test(cell));
-    const rateCell = take((cell) => RATE_CELL.test(cell));
+    let rateCell = take((cell) => RATE_CELL.test(cell));
+    if (!rateCell && cursor >= 2) {
+      // OCR 常把「6%」读成「606」：金额列两侧都是金额时，容忍该列的非标准写法
+      const candidate = cells[cursor] ?? '';
+      const amountCandidate = cells[cursor - 1] ?? '';
+      const priceCandidate = cells[cursor - 2] ?? '';
+      if (
+        /^\d{1,3}\D{0,2}$/.test(candidate) &&
+        MONEY_CELL.test(amountCandidate) &&
+        MONEY_CELL.test(priceCandidate)
+      ) {
+        rateCell = take(() => true);
+      }
+    }
     const amountCell = take((cell) => MONEY_CELL.test(cell));
     const priceCell = take((cell) => MONEY_CELL.test(cell));
     const qtyCell = take((cell) => NUMERIC_CELL.test(cell));
@@ -242,7 +255,7 @@ export function parseInvoiceText(lines: PdfTextLine[], text: string): ParsedInvo
   let taxCents: number | null = null;
   let totalCents: number | null = null;
 
-  const lowerMatch = firstMatch(/（小写）[¥￥]?(-?[\d,]+\.\d{2})/);
+  const lowerMatch = firstMatch(/（小写）[^\d-]{0,6}(-?[\d,]+\.\d{2})/);
   if (lowerMatch?.[1]) totalCents = parseMoneyToCents(lowerMatch[1]);
   if (totalCents === null) {
     const upperLine = lines.find((line) => stripSpaces(line.text).includes('价税合计'));

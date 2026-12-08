@@ -1,4 +1,4 @@
-import { accessSync, constants, writeFileSync, unlinkSync } from 'node:fs';
+﻿import { accessSync, constants, writeFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
 import type { AppConfig } from '../../config.ts';
@@ -9,7 +9,7 @@ import { REIMBURSEMENT_LABELS } from '../../domain/reimbursement.ts';
 import { summarizeWorkspace } from '../../domain/summary.ts';
 import { requireAuth } from '../auth.ts';
 
-const VERSION = process.env.APP_VERSION ?? '0.1.0';
+const VERSION = process.env.APP_VERSION ?? '0.2.0';
 
 export function systemRoutes(db: Database, config: AppConfig): Router {
   const router = Router();

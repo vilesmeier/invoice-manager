@@ -4,14 +4,97 @@ import type { AppConfig } from '../config.ts';
 import type { Database } from '../db/index.ts';
 import {
   applyRecognitionSuccess,
+  fieldLabel,
   getInvoiceRow,
   markRecognitionFailure,
   markRecognitionRunning,
 } from '../domain/invoices.ts';
-import { parseInvoiceText } from './fields.ts';
+import { OcrServiceError, recognizeWithOcr } from '../ocr/client.ts';
+import { parseInvoiceText, type ParsedInvoice } from './fields.ts';
 import { extractPdfText } from './text.ts';
 import { logger } from '../util/logger.ts';
 import { nowIso } from '../util/time.ts';
+
+const CRITICAL_FIELDS = ['invoiceNumber', 'issueDate', 'totalCents'] as const;
+
+const MERGE_FIELDS = [
+  'invoiceType',
+  'invoiceCode',
+  'invoiceNumber',
+  'issueDate',
+  'buyerName',
+  'buyerTaxId',
+  'sellerName',
+  'sellerTaxId',
+  'amountExclTaxCents',
+  'taxCents',
+  'totalCents',
+  'remark',
+  'issuerName',
+] as const;
+
+type MutableInvoice = Record<string, unknown> & ParsedInvoice;
+
+function isEmptyValue(value: unknown): boolean {
+  return value === null || value === undefined || value === '' || value === 'unknown';
+}
+
+function recomputeMissing(parsed: ParsedInvoice): string[] {
+  const missing: string[] = [];
+  if (!parsed.invoiceType || parsed.invoiceType === 'unknown') missing.push('invoiceType');
+  if (!parsed.invoiceNumber) missing.push('invoiceNumber');
+  if (!parsed.issueDate) missing.push('issueDate');
+  if (parsed.totalCents === null) missing.push('totalCents');
+  if (!parsed.sellerName) missing.push('sellerName');
+  if (!parsed.buyerName) missing.push('buyerName');
+  return missing;
+}
+
+/**
+ * 文字层优先、OCR 补缺：
+ * - 文字层缺失的字段用 OCR 值补齐，并标记来源；
+ * - 两边都有但取值不同 → 记入冲突，保留文字层值，交由人工核对。
+ */
+function mergeParsed(
+  textParsed: ParsedInvoice | null,
+  ocrParsed: ParsedInvoice,
+): { parsed: ParsedInvoice; fieldSources: Record<string, string> } {
+  if (!textParsed) {
+    const fieldSources: Record<string, string> = {};
+    const source = ocrParsed as unknown as Record<string, unknown>;
+    for (const key of MERGE_FIELDS) {
+      if (!isEmptyValue(source[key])) fieldSources[key] = 'ocr';
+    }
+    return { parsed: ocrParsed, fieldSources };
+  }
+
+  const merged = {
+    ...textParsed,
+    conflicts: { ...textParsed.conflicts },
+    warnings: [...textParsed.warnings],
+  } as ParsedInvoice;
+  const target = merged as unknown as Record<string, unknown>;
+  const text = textParsed as unknown as Record<string, unknown>;
+  const ocr = ocrParsed as unknown as Record<string, unknown>;
+  const fieldSources: Record<string, string> = {};
+
+  for (const key of MERGE_FIELDS) {
+    const textValue = text[key];
+    const ocrValue = ocr[key];
+    if (isEmptyValue(textValue) && !isEmptyValue(ocrValue)) {
+      target[key] = ocrValue;
+      fieldSources[key] = 'ocr';
+      merged.warnings.push(`${fieldLabel(key)} 由本地 OCR 补充`);
+    } else if (!isEmptyValue(textValue) && !isEmptyValue(ocrValue) && String(textValue) !== String(ocrValue)) {
+      merged.conflicts[key] = [...new Set([...(merged.conflicts[key] ?? []), String(textValue), String(ocrValue)])];
+    }
+  }
+
+  if (merged.items.length === 0 && ocrParsed.items.length > 0) merged.items = ocrParsed.items;
+  merged.isRed = textParsed.isRed || ocrParsed.isRed;
+  merged.missing = recomputeMissing(merged);
+  return { parsed: merged, fieldSources };
+}
 
 interface QueueItem {
   workspaceId: string;
@@ -92,14 +175,59 @@ export class RecognitionQueue {
 
       const absolutePath = this.#resolveStoragePath(fileRow.storage_path);
       const data = new Uint8Array(readFileSync(absolutePath));
-      const extracted = await extractPdfText(data, { maxPages: this.#config.upload.maxPages + 5 });
+      // pdfjs 会接管（detach）传入的 ArrayBuffer，这里传入副本，保证后面的 OCR 还能读到原始字节
+      const extracted = await extractPdfText(new Uint8Array(data), {
+        maxPages: this.#config.upload.maxPages + 5,
+      });
 
-      if (extracted.charCount < this.#config.recognition.minTextChars) {
+      const textParsed =
+        extracted.charCount >= this.#config.recognition.minTextChars
+          ? parseInvoiceText(extracted.lines, extracted.text)
+          : null;
+      const missingCritical = textParsed
+        ? CRITICAL_FIELDS.filter((field) => textParsed.missing.includes(field))
+        : [...CRITICAL_FIELDS];
+
+      let parsed = textParsed;
+      let source: 'text_layer' | 'ocr' = 'text_layer';
+      let fieldSources: Record<string, string> = {};
+      let ocrError: OcrServiceError | null = null;
+
+      if (missingCritical.length > 0 && this.#config.ocr.enabled) {
+        try {
+          const ocr = await recognizeWithOcr(this.#config, data);
+          const ocrParsed = parseInvoiceText(ocr.lines, ocr.text);
+          const merged = mergeParsed(textParsed, ocrParsed);
+          parsed = merged.parsed;
+          fieldSources = merged.fieldSources;
+          source = textParsed ? 'text_layer' : 'ocr';
+          logger.info('ocr merged', {
+            invoiceId: item.invoiceId,
+            ocrFields: Object.keys(fieldSources).length,
+            ocrLines: ocr.lines.length,
+            durationMs: ocr.durationMs,
+          });
+        } catch (error) {
+          ocrError =
+            error instanceof OcrServiceError
+              ? error
+              : new OcrServiceError('ocr_failed', error instanceof Error ? error.message : String(error));
+          logger.warn('ocr failed', { invoiceId: item.invoiceId, code: ocrError.code, message: ocrError.message });
+          if (textParsed) {
+            textParsed.warnings.push(`本地 OCR 不可用（${ocrError.code}），仅使用 PDF 文字层结果`);
+          }
+        }
+      }
+
+      if (!parsed) {
+        const code = ocrError?.code ?? 'no_text_layer';
+        const message = ocrError
+          ? `未检测到可用的 PDF 文字层，且本地 OCR 失败：${ocrError.message}。可重试或手工录入。`
+          : '未检测到 PDF 文字层（可能是扫描件）。请启用本地 OCR（OCR_ENABLED=true）或手工录入。';
         await markRecognitionFailure(this.#db, item.workspaceId, item.invoiceId, {
-          code: 'no_text_layer',
-          message:
-            '未检测到 PDF 文字层（可能是扫描件）。第一阶段需手工录入；本地 OCR 将在第二阶段接入。',
-          source: 'text_layer',
+          code,
+          message,
+          source: ocrError ? 'ocr' : 'text_layer',
           textChars: extracted.charCount,
           pageCount: extracted.pageCount,
           startedAt,
@@ -108,12 +236,11 @@ export class RecognitionQueue {
         return;
       }
 
-      const parsed = parseInvoiceText(extracted.lines, extracted.text);
       if (parsed.missing.includes('invoiceNumber') && parsed.missing.includes('totalCents')) {
         await markRecognitionFailure(this.#db, item.workspaceId, item.invoiceId, {
           code: 'not_invoice',
-          message: '未能从文字层识别出发票号码与价税合计，请人工核对或手工录入',
-          source: 'text_layer',
+          message: '未能识别出发票号码与价税合计，请人工核对或手工录入',
+          source,
           textChars: extracted.charCount,
           pageCount: extracted.pageCount,
           startedAt,
@@ -126,11 +253,15 @@ export class RecognitionQueue {
         textChars: extracted.charCount,
         pageCount: extracted.pageCount,
         startedAt,
+        source,
+        fieldSources,
       });
       logger.info('recognition succeeded', {
         invoiceId: item.invoiceId,
         type: parsed.invoiceType,
+        source,
         chars: extracted.charCount,
+        ocrFields: Object.keys(fieldSources),
       });
     } catch (error) {
       logger.error('recognition crashed', {

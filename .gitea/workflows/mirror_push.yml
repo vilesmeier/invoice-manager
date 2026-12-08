@@ -83,6 +83,10 @@ jobs:
           git -c credential.helper= lfs fetch --all origin
 
           export GIT_AUTH_USER=x-access-token GIT_AUTH_TOKEN="$MIRROR_TOKEN"
+          # The runner can reach GitHub directly. Keep existing proxy exclusions.
+          no_proxy="${no_proxy:+$no_proxy,}${NO_PROXY:+$NO_PROXY,}github.com"
+          export no_proxy NO_PROXY="$no_proxy"
+          echo 'Using a direct connection for github.com'
           echo 'Pushing Git LFS objects to GitHub'
           git -c credential.helper= lfs push --all github
           # Only mirror branches and tags. GitHub-only branches and tags are pruned.

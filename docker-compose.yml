@@ -1,9 +1,36 @@
 services:
+  ocr:
+    # 可选：docker compose --profile ocr up -d
+    profiles: ["ocr"]
+    build:
+      context: ./ocr-service
+      dockerfile: Dockerfile
+    image: invoice-ledger-ocr:0.2.0
+    container_name: invoice-ledger-ocr
+    restart: unless-stopped
+    environment:
+      OCR_LANG: chi_sim
+      OCR_DPI: "200"
+      OCR_MAX_PAGES: "5"
+      TZ: Asia/Shanghai
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8001/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
   invoice-ledger:
     build:
       context: .
       dockerfile: Dockerfile
-    image: invoice-ledger:0.1.0
+    image: invoice-ledger:0.2.0
     container_name: invoice-ledger
     restart: unless-stopped
     env_file:
@@ -18,6 +45,9 @@ services:
       DATA_DIR: /data
       SQLITE_PATH: /data/invoice.db
       INVOICE_STORAGE_DIR: /files
+      APP_BASE_URL: ${APP_BASE_URL:-http://127.0.0.1:8080}
+      # 启用 OCR profile 时，把 OCR_ENABLED 设为 true 并使用内部服务地址
+      OCR_SERVICE_URL: ${OCR_SERVICE_URL:-}
     ports:
       - "127.0.0.1:8080:8080"
     volumes:

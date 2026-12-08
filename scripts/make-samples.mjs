@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+﻿#!/usr/bin/env node
 /**
  * 生成合成发票 PDF（仅用于演示与自动化测试）。
  *
@@ -219,6 +219,27 @@ await write(
     }),
 );
 
+await write(
+  'digital-normal-leading-zero.pdf',
+  {
+    kind: '数电普票（前导零票号）',
+    invoiceType: 'digital_normal',
+    invoiceNumber: '00123456789012345678',
+    issueDate: '2025-03-18',
+    totalYuan: '106.00',
+    sellerName: cateringSeller,
+    hasTextLayer: true,
+  },
+  (doc) =>
+    digitalNormal(doc, {
+      number: '00123456789012345678',
+      date: '2025年03月18日',
+      seller: cateringSeller,
+      sellerTax: cateringSellerTax,
+      title: '电子发票（普通发票）',
+      remark: '前导零票号样本',
+    }),
+);
 await write(
   'digital-normal-catering-reissued.pdf',
   {

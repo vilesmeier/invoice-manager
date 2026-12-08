@@ -1,4 +1,4 @@
-﻿import { Router, type Request, type Response } from 'express';
+import { Router, type Request, type Response } from 'express';
 import type { Database } from '../../db/index.ts';
 import { isUniqueViolation } from '../../db/index.ts';
 import { hashPassword } from '../../auth/password.ts';
@@ -73,19 +73,43 @@ export function memberRoutes(db: Database): Router {
     const email = normalizeEmail(req.body?.email);
     const displayName = normalizeDisplayName(req.body?.displayName);
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    if (password.length < 8) throw badRequest('初始密码至少 8 位');
     const role = req.body?.role === 'admin' ? 'admin' : 'member';
 
-    const existing = await db.get<{ id: string; workspace_id: string }>(
-      `SELECT u.id, m.workspace_id FROM users u
-         LEFT JOIN workspace_members m ON m.user_id = u.id
-        WHERE lower(u.email) = ?`,
-      [email],
-    );
-    if (existing) throw conflict('该邮箱已被使用');
+    const existing = await db.get<{ id: string }>('SELECT id FROM users WHERE lower(email) = ?', [email]);
+    if (existing) {
+      // 统一身份登录创建的用户默认没有工作空间权限，管理员在此授予成员资格
+      const membership = await db.get<{ ok: number }>(
+        'SELECT 1 AS ok FROM workspace_members WHERE workspace_id = ? AND user_id = ?',
+        [auth.workspaceId, existing.id],
+      );
+      if (membership) throw conflict('该邮箱已是本空间成员');
+      const now = nowIso();
+      await db.transaction(async (tx) => {
+        await tx.run(
+          'INSERT INTO workspace_members (workspace_id, user_id, role, created_at) VALUES (?, ?, ?, ?)',
+          [auth.workspaceId, existing.id, role, now],
+        );
+        await tx.run('UPDATE users SET display_name = ?, updated_at = ? WHERE id = ?', [
+          displayName,
+          now,
+          existing.id,
+        ]);
+      });
+      res.status(201).json({
+        id: existing.id,
+        email,
+        displayName,
+        role,
+        isActive: true,
+        createdAt: now,
+        attached: true,
+      });
+      return;
+    }
 
     const userId = newId();
     const now = nowIso();
+    if (password.length < 8) throw badRequest('初始密码至少 8 位');
     const passwordHash = await hashPassword(password);
     try {
       await db.transaction(async (tx) => {

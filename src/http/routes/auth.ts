@@ -27,7 +27,20 @@ function checkRateLimit(key: string): void {
 export function authRoutes(db: Database, config: AppConfig): Router {
   const router = Router();
 
+  router.get('/config', async (_req: Request, res: Response) => {
+    res.json({
+      mode: config.auth.mode,
+      localLoginEnabled: config.auth.localLoginEnabled,
+      oidcEnabled: config.auth.mode === 'oidc',
+      oidcButtonLabel: config.auth.oidc.buttonLabel,
+      workspaceName: config.seed.workspaceName,
+    });
+  });
+
   router.post('/login', async (req: Request, res: Response) => {
+    if (!config.auth.localLoginEnabled) {
+      throw badRequest('本地密码登录已关闭，请使用统一登录');
+    }
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     if (!email || !password) throw badRequest('请输入邮箱与密码');

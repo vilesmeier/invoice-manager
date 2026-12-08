@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+﻿#!/usr/bin/env node
 /**
  * 第一阶段验收脚本（真实 HTTP，不使用 mock）：
  * 上传合成 PDF → 提取票号金额 → 人工确认 → 归入项目 → 查重 → 报销/到账 → 项目汇总 → CSV 导出。
@@ -30,6 +30,8 @@ if (!baseUrlOverride) {
   process.env.ADMIN_NAME = '验收管理员';
   process.env.WORKSPACE_NAME = '验收工作空间';
   process.env.LOG_LEVEL = 'warn';
+  // 默认部署不含 OCR：显式关闭，扫描件应进入手工录入路径
+  process.env.OCR_ENABLED = 'false';
 }
 
 const results = [];

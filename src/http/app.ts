@@ -11,6 +11,7 @@ import { attachAuth } from './auth.ts';
 import { authRoutes } from './routes/auth.ts';
 import { invoiceRoutes } from './routes/invoices.ts';
 import { memberRoutes } from './routes/members.ts';
+import { oidcRoutes } from './routes/oidc.ts';
 import { projectRoutes } from './routes/projects.ts';
 import { systemRoutes } from './routes/system.ts';
 
@@ -41,6 +42,7 @@ export function createApp({ config, db, queue }: AppDependencies): Express {
   // 公开：健康检查、登录
   app.use(systemRoutes(db, config));
   app.use('/api/auth', authRoutes(db, config));
+  app.use('/api/auth/oidc', oidcRoutes(db, config));
 
   // 其余 API 全部要求登录
   app.use('/api', (req, _res, next) => {

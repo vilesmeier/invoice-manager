@@ -344,9 +344,9 @@ function buildFilterClause(
     params.push(...filters.reimbursementStatus);
   }
   if (filters.q) {
-    const like = `%${filters.q.trim()}%`;
+    const like = `%${filters.q.trim().toLowerCase()}%`;
     clauses.push(
-      '(i.invoice_number LIKE ? OR i.invoice_code LIKE ? OR i.seller_name LIKE ? OR i.buyer_name LIKE ? OR i.remark LIKE ?)',
+      '(LOWER(i.invoice_number) LIKE ? OR LOWER(i.invoice_code) LIKE ? OR LOWER(i.seller_name) LIKE ? OR LOWER(i.buyer_name) LIKE ? OR LOWER(i.remark) LIKE ?)',
     );
     params.push(like, like, like, like, like);
   }
@@ -983,7 +983,13 @@ export async function applyRecognitionSuccess(
   workspaceId: string,
   invoiceId: string,
   parsed: ParsedInvoice,
-  meta: { textChars: number; pageCount: number; startedAt: string },
+  meta: {
+    textChars: number;
+    pageCount: number;
+    startedAt: string;
+    source?: RecognitionSource;
+    fieldSources?: Record<string, string>;
+  },
 ): Promise<void> {
   const current = await getInvoiceRow(db, workspaceId, invoiceId);
   if (!current) throw notFound('发票不存在');
@@ -1019,7 +1025,7 @@ export async function applyRecognitionSuccess(
       conflicts[key] = [...new Set([...existing, String(previous), String(next)])];
     }
     updates[column] = next;
-    if (next !== null) fieldSources[key] = 'text_layer';
+    if (next !== null) fieldSources[key] = meta.fieldSources?.[key] ?? meta.source ?? 'text_layer';
     else delete fieldSources[key];
   }
 
@@ -1031,13 +1037,14 @@ export async function applyRecognitionSuccess(
   await db.transaction(async (tx) => {
     await tx.run(
       `UPDATE invoices SET ${setClause}field_sources_json = ?, field_conflicts_json = ?,
-              recognition_status = 'needs_review', recognition_source = 'text_layer',
+              recognition_status = 'needs_review', recognition_source = ?,
               recognition_error_code = NULL, recognition_error = NULL, updated_at = ?
         WHERE workspace_id = ? AND id = ?`,
       [
         ...columns.map((column) => updates[column] ?? null),
         JSON.stringify(fieldSources),
         JSON.stringify(conflicts),
+        meta.source ?? 'text_layer',
         now,
         workspaceId,
         invoiceId,
@@ -1070,8 +1077,8 @@ export async function applyRecognitionSuccess(
     await tx.run(
       `INSERT INTO recognition_runs (id, workspace_id, invoice_id, trigger, source, status,
                                      text_chars, page_count, started_at, finished_at)
-       VALUES (?, ?, ?, 'upload', 'text_layer', 'succeeded', ?, ?, ?, ?)`,
-      [newId(), workspaceId, invoiceId, meta.textChars, meta.pageCount, meta.startedAt, now],
+       VALUES (?, ?, ?, 'upload', ?, 'succeeded', ?, ?, ?, ?)`,
+      [newId(), workspaceId, invoiceId, meta.source ?? 'text_layer', meta.textChars, meta.pageCount, meta.startedAt, now],
     );
 
     await recordEvent(tx, {
@@ -1080,7 +1087,7 @@ export async function applyRecognitionSuccess(
       actorUserId: null,
       actorName: '系统',
       action: 'recognized',
-      detail: { source: 'text_layer', textChars: meta.textChars, missing: parsed.missing },
+      detail: { source: meta.source ?? 'text_layer', textChars: meta.textChars, missing: parsed.missing },
     });
   });
 }

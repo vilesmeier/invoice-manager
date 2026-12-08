@@ -1,0 +1,19 @@
+{
+  "name": "invoice-ledger-ocr",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "本地中文 OCR 服务（PDF/图片 → 文本与坐标），供票夹调用",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs",
+    "fetch-lang": "node scripts/fetch-lang.mjs"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "express": "^5.3.0",
+    "multer": "^2.5.0",
+    "pdfjs-dist": "^5.4.149",
+    "tesseract.js": "^7.0.0"
+  }
+}

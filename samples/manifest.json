@@ -15,6 +15,18 @@
       "hasTextLayer": true
     },
     {
+      "file": "digital-normal-leading-zero.pdf",
+      "sha256": "93c4fe10a0b68ed7c436c4fa418519a945ac53c731e67f8a76f256e240f92edf",
+      "size": 22557,
+      "kind": "数电普票（前导零票号）",
+      "invoiceType": "digital_normal",
+      "invoiceNumber": "00123456789012345678",
+      "issueDate": "2025-03-18",
+      "totalYuan": "106.00",
+      "sellerName": "上海青柚餐饮管理有限公司",
+      "hasTextLayer": true
+    },
+    {
       "file": "digital-normal-catering-reissued.pdf",
       "sha256": "227116637ca2de7e37bd4e717f105dda05d99800b4e1d95b964a41663ab117fc",
       "size": 22963,
