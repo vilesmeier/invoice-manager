@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import Provider from 'oidc-provider';
-import { loadConfig } from '../src/config.ts';
+import { loadConfig, type AppConfig } from '../src/config.ts';
 import type { Database } from '../src/db/index.ts';
 import { openAndMigrate } from '../src/db/open.ts';
 import { bootstrap } from '../src/bootstrap.ts';
@@ -25,6 +25,7 @@ const accounts: Record<string, { email: string; name: string }> = {
 };
 
 let currentAccount = 'alice';
+let config: AppConfig;
 let provider: any;
 let opServer: http.Server;
 let appServer: http.Server;
@@ -195,7 +196,7 @@ before(async () => {
   process.env.ADMIN_PASSWORD = 'local-admin-password';
   process.env.LOG_LEVEL = 'error';
 
-  const config = loadConfig();
+  config = loadConfig();
   ensureStorageDir(config);
   const opened = await openAndMigrate(config);
   db = opened.db;
@@ -338,4 +339,21 @@ test('普通成员与管理员权限不同', async () => {
   assert.equal(adminList.status, 200);
   const data = await adminList.json();
   assert.ok(data.items.some((item: any) => item.email === 'carol@example.com'));
+});
+
+test('关闭 OIDC 自动注册后，未知邮箱被拒绝且不创建用户', async () => {
+  const oidcSettings = config.auth.oidc as { autoRegister: boolean };
+  const original = oidcSettings.autoRegister;
+  oidcSettings.autoRegister = false;
+  try {
+    const result = await loginWithAccount('dave');
+    assert.match(result.location, /login_error=registration_disabled/);
+    const created = await db.get<{ total: number }>(
+      'SELECT COUNT(*) AS total FROM users WHERE lower(email) = ?',
+      ['dave@example.com'],
+    );
+    assert.equal(Number(created?.total ?? 0), 0);
+  } finally {
+    oidcSettings.autoRegister = original;
+  }
 });

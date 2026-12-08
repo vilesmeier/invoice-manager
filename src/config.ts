@@ -83,6 +83,8 @@ export interface AppConfig {
     readonly sessionDays: number;
     readonly secureCookie: boolean;
     readonly oidc: {
+      readonly enabled: boolean;
+      readonly autoRegister: boolean;
       readonly issuer: string;
       readonly clientId: string;
       readonly clientSecret: string;
@@ -153,11 +155,12 @@ export function loadConfig(): AppConfig {
   if (authMode !== 'local' && authMode !== 'oidc') {
     throw new Error(`AUTH_MODE 只能是 local 或 oidc，当前值：${authMode}`);
   }
-  if (authMode === 'oidc') {
+  const oidcEnabled = bool('OIDC_ENABLED', authMode === 'oidc');
+  if (oidcEnabled) {
     const issuer = str('OIDC_ISSUER', '');
     const clientId = str('OIDC_CLIENT_ID', '');
     if (!issuer || !clientId) {
-      throw new Error('AUTH_MODE=oidc 时必须配置 OIDC_ISSUER 与 OIDC_CLIENT_ID');
+      throw new Error('启用 OIDC 时必须配置 OIDC_ISSUER 与 OIDC_CLIENT_ID');
     }
   }
 
@@ -168,7 +171,11 @@ export function loadConfig(): AppConfig {
   const port = int('APP_PORT', 8080);
   const appBaseUrl = str('APP_BASE_URL', `http://${host}:${port}`).replace(/\/$/, '');
   const oidcRedirectUri = str('OIDC_REDIRECT_URI', `${appBaseUrl}/api/auth/oidc/callback`);
-  const localLoginDefault = authMode === 'local';
+  const localLoginDefault = authMode === 'local' || !oidcEnabled;
+  const localLoginEnabled = bool('LOCAL_LOGIN_ENABLED', localLoginDefault);
+  if (!localLoginEnabled && !oidcEnabled) {
+    throw new Error('LOCAL_LOGIN_ENABLED=false 时必须启用 OIDC，否则没有任何登录方式');
+  }
 
   const ocrEnabled = bool('OCR_ENABLED', false);
   const ocrPurpose = str('OCR_PURPOSE', 'text_recognition');
@@ -200,11 +207,13 @@ export function loadConfig(): AppConfig {
     },
     auth: {
       mode: authMode,
-      localLoginEnabled: bool('LOCAL_LOGIN_ENABLED', localLoginDefault),
+      localLoginEnabled,
       sessionCookieName: str('SESSION_COOKIE_NAME', 'invoice_sid'),
       sessionDays: int('SESSION_DAYS', 14),
       secureCookie: bool('COOKIE_SECURE', false),
       oidc: {
+        enabled: oidcEnabled,
+        autoRegister: bool('OIDC_AUTO_REGISTER', true),
         issuer: str('OIDC_ISSUER', ''),
         clientId: str('OIDC_CLIENT_ID', ''),
         clientSecret: str('OIDC_CLIENT_SECRET', ''),

@@ -31,7 +31,8 @@ export function authRoutes(db: Database, config: AppConfig): Router {
     res.json({
       mode: config.auth.mode,
       localLoginEnabled: config.auth.localLoginEnabled,
-      oidcEnabled: config.auth.mode === 'oidc',
+      oidcEnabled: config.auth.oidc.enabled,
+      registrationEnabled: config.auth.oidc.autoRegister,
       oidcButtonLabel: config.auth.oidc.buttonLabel,
       workspaceName: config.seed.workspaceName,
     });
@@ -39,7 +40,11 @@ export function authRoutes(db: Database, config: AppConfig): Router {
 
   router.post('/login', async (req: Request, res: Response) => {
     if (!config.auth.localLoginEnabled) {
-      throw badRequest('本地密码登录已关闭，请使用统一登录');
+      throw badRequest(
+        config.auth.oidc.enabled
+          ? '本地密码登录已关闭，请使用统一登录'
+          : '本地密码登录已关闭，请联系管理员',
+      );
     }
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';

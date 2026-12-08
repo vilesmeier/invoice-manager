@@ -34,8 +34,10 @@ SQLite 仍是默认模式，应用默认只监听 `127.0.0.1`。
 - `openid-client` 实现授权码流程 + PKCE，校验 state、nonce 与 ID Token；`state` 一次性消费，防重放。
 - 按 `issuer + subject` 识别用户；同邮箱不会自动合并：已存在本地账号时要求输入本地密码显式确认绑定。
 - 首个管理员：数据库无用户时，首个成功登录的统一身份用户自动成为管理员（`OIDC_BOOTSTRAP_ADMIN`）。
-- 登录成功不等于授权：新用户默认没有工作空间成员资格，管理员按邮箱添加成员后才可访问。
-- 本地密码登录默认在 OIDC 模式下关闭，可通过 `LOCAL_LOGIN_ENABLED=true` 保留兜底管理员。
+- `AUTH_MODE=oidc` 或显式 `OIDC_ENABLED=true` 开启 OIDC；`OIDC_ENABLED=false` 可关闭。
+- 登录成功不等于授权：OIDC 新用户默认没有工作空间成员资格，管理员按邮箱添加成员后才可访问。
+- 未知邮箱由 `OIDC_AUTO_REGISTER` 控制：`true` 自动建号待授权，`false` 拒绝登录；本地没有公开注册入口。
+- OIDC 开启后可用 `LOCAL_LOGIN_ENABLED=false` 完全关闭密码登录；需要兜底管理员时设为 `true`。
 - 权限差异与跨工作空间隔离沿用第一阶段规则。
 
 ### 邮箱自动导入（3A）
@@ -127,7 +129,7 @@ OCR_TIMEOUT_MS=180000
 
 ```bash
 npm run typecheck        # TypeScript 类型检查
-npm run test:isolated    # 全部测试文件：独立进程 + 串行（Linux/容器推荐，82 项）
+npm run test:isolated    # 全部测试文件：独立进程 + 串行（Linux/容器推荐，93 项）
 npm test                 # 同进程模式（历史入口；Linux 容器内可能停顿）
 npm run test:e2e         # SQLite 全链路验收（78 项，临时数据目录）
 npm run verify-backup    # SQLite 备份 → 恢复 → 校验记录与原件
@@ -194,8 +196,10 @@ docker compose -f docker-compose.postgres.yml up -d postgres
 | `DATA_DIR` / `INVOICE_STORAGE_DIR` | `./data` / `./data/files` | 数据库目录 / 原件独立目录 |
 | `DATABASE_DRIVER` | `sqlite` | `sqlite` 或 `postgres` |
 | `DATABASE_URL` | — | PostgreSQL 连接串 |
-| `AUTH_MODE` | `local` | `local` 或 `oidc` |
-| `LOCAL_LOGIN_ENABLED` | 随 `AUTH_MODE` | OIDC 模式下是否保留本地登录 |
+| `AUTH_MODE` | `local` | `local` 或 `oidc`；兼容旧配置 |
+| `OIDC_ENABLED` | 随 `AUTH_MODE=oidc` | 是否启用 OIDC；可在 local 模式下单独开启 |
+| `LOCAL_LOGIN_ENABLED` | 随 OIDC 开关 | 是否保留本地密码登录 |
+| `OIDC_AUTO_REGISTER` | `true` | 未知邮箱自动建号 / 拒绝登录 |
 | `OIDC_ISSUER` / `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | — | OIDC 客户端配置 |
 | `OCR_ENABLED` / `OCR_API_URL` / `OCR_API_KEY` | `false` / DeepSeek OCR 接口 / — | OCR 开关、接口与密钥 |
 | `OCR_PURPOSE` / `OCR_TIMEOUT_MS` | `text_recognition` / `180000` | OCR 用途与超时 |
