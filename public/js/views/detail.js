@@ -23,6 +23,7 @@ const ACTION_LABELS = {
   project_assigned: '归入项目',
   project_cleared: '移出项目',
   reimbursement_updated: '更新报销/到账',
+  batch_reimbursement_registered: '报销批次登记',
 };
 
 function fieldRow(options) {

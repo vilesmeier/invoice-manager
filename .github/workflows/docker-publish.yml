@@ -1,0 +1,84 @@
+# 构建并发布两个镜像到 GitHub Container Registry（GHCR）。
+#
+# 本仓库主仓在 Gitea，通过 .gitea/workflows/mirror_push.yml 镜像到 GitHub；
+# 本工作流只在 GitHub 侧的镜像仓库真正执行（GITHUB_TOKEN 只能用于 GitHub）：
+#   - Gitea Actions 默认也会扫描 .github/workflows，故用 job 级 if 让其跳过，
+#     避免每次推送都出现一条 ghcr.io 登录失败的红灯记录；
+#   - 镜像工作流的 MIRROR_TOKEN 必须具备更新 GitHub Workflow 文件的权限
+#     （classic PAT 的 workflow scope，或 fine-grained PAT 的
+#     "Workflows: Read and write"），否则镜像推送本文件时会被 GitHub 拒绝。
+#
+# 产物：
+#   ghcr.io/<owner>/<repo>:<branch|tag>       主应用
+#   ghcr.io/<owner>/<repo>-ocr:<branch|tag>   OCR 服务
+name: Build and publish Docker images
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  # 支持在 GitHub 上手动重跑（首次合并后可用它验证发布链路）。
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+# 同一 ref 只保留一个发布任务；tag 发布不应被后续 push 取消。
+concurrency:
+  group: docker-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: publish (${{ matrix.name }})
+    # 仅在 GitHub 上执行；Gitea 的 github.server_url 是自建实例地址。
+    if: ${{ github.server_url == 'https://github.com' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: app
+            image: ghcr.io/${{ github.repository }}
+            context: .
+            cache-scope: invoice-ledger
+          - name: ocr
+            image: ghcr.io/${{ github.repository }}-ocr
+            context: ./ocr-service
+            cache-scope: invoice-ledger-ocr
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # images 中的仓库名即使含大写（如 MaoChenbin），
+      # metadata-action 也会在生成 tag 时自动转成小写。
+      - uses: docker/metadata-action@v6
+        id: meta
+        with:
+          images: ${{ matrix.image }}
+          flavor: latest=false
+          tags: |
+            type=ref,event=branch
+            type=ref,event=tag
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # 两个镜像使用独立 scope，避免互相覆盖 GHA 缓存。
+          cache-from: type=gha,scope=${{ matrix.cache-scope }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.cache-scope }}

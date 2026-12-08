@@ -55,6 +55,9 @@ const TABLES = [
   'invoice_events',
   'recognition_runs',
   'app_settings',
+  'reimbursement_batches',
+  'reimbursement_batch_invoices',
+  'reimbursement_batch_events',
 ];
 
 function sha256File(path) {
@@ -104,15 +107,23 @@ try {
       throw new Error('目标库已有发票数据。确认要清空重建请加 --force');
     }
     await db.exec(
-      'TRUNCATE invoice_events, recognition_runs, invoice_items, invoices, invoice_files, projects, workspace_members, users, workspaces, app_settings CASCADE',
+      'TRUNCATE reimbursement_batch_events, reimbursement_batch_invoices, reimbursement_batches, invoice_events, recognition_runs, invoice_items, invoices, invoice_files, projects, workspace_members, users, workspaces, app_settings CASCADE',
     );
     console.log('目标库已清空（--force）');
   }
 
   let totalRows = 0;
   const copied = {};
+  const sourceTables = new Set(
+    source.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name),
+  );
   await db.transaction(async (tx) => {
     for (const table of TABLES) {
+      if (!sourceTables.has(table)) {
+        copied[table] = 0;
+        console.log(`  跳过 ${table}: 源库无此表（旧版本）`);
+        continue;
+      }
       const rows = source.prepare(`SELECT * FROM ${table}`).all();
       copied[table] = rows.length;
       totalRows += rows.length;

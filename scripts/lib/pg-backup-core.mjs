@@ -26,6 +26,9 @@ export const PG_TABLES = [
   'invoice_events',
   'recognition_runs',
   'app_settings',
+  'reimbursement_batches',
+  'reimbursement_batch_invoices',
+  'reimbursement_batch_events',
 ];
 
 export function sha256File(path) {

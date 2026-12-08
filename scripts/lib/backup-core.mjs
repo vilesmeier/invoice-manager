@@ -48,9 +48,16 @@ export async function createBackup({ sqlitePath, storageDir, outDir }) {
   const db = new DatabaseSync(sqlitePath);
   let invoiceCount = 0;
   let fileCount = 0;
+  let batchCount = 0;
   try {
     invoiceCount = Number(db.prepare('SELECT COUNT(*) AS total FROM invoices').get()?.total ?? 0);
     fileCount = Number(db.prepare('SELECT COUNT(*) AS total FROM invoice_files').get()?.total ?? 0);
+    const hasBatchTable = db
+      .prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'reimbursement_batches'")
+      .get();
+    batchCount = hasBatchTable
+      ? Number(db.prepare('SELECT COUNT(*) AS total FROM reimbursement_batches').get()?.total ?? 0)
+      : 0;
     const escaped = dbTarget.replace(/'/g, "''");
     db.exec(`VACUUM INTO '${escaped}'`);
   } finally {
@@ -87,6 +94,7 @@ export async function createBackup({ sqlitePath, storageDir, outDir }) {
       sha256: await sha256File(dbTarget),
       invoiceCount,
       fileCount,
+      batchCount,
     },
     files: { count: items.length, bytes: totalBytes, items },
   };
@@ -116,6 +124,19 @@ export async function restoreBackup({ backupDir, dataDir, filesDir, force = fals
   mkdirSync(filesTarget, { recursive: true });
   cpSync(sourceDb, dbTarget);
 
+  const restoredDb = new DatabaseSync(dbTarget, { readOnly: true });
+  let batchCount = 0;
+  try {
+    const hasBatchTable = restoredDb
+      .prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'reimbursement_batches'")
+      .get();
+    batchCount = hasBatchTable
+      ? Number(restoredDb.prepare('SELECT COUNT(*) AS total FROM reimbursement_batches').get()?.total ?? 0)
+      : 0;
+  } finally {
+    restoredDb.close();
+  }
+
   let restoredFiles = 0;
   for (const item of manifest.files.items) {
     const sourceFile = join(source, 'files', item.path);
@@ -132,6 +153,7 @@ export async function restoreBackup({ backupDir, dataDir, filesDir, force = fals
     database: dbTarget,
     files: filesTarget,
     invoiceCount: manifest.database.invoiceCount,
+    batchCount,
     restoredFiles,
     createdBy: manifest.createdAt,
   };

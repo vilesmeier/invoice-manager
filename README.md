@@ -18,6 +18,7 @@ SQLite 仍是默认模式，应用默认只监听 `127.0.0.1`。
 - **人工核对**：原件与字段同屏，逐字段标注识别来源，展示冲突与缺失项。
 - **查重**：同一工作空间跨项目；上传按文件 SHA-256 拦截相同 PDF；确认时按 20 位票号或「发票代码 + 号码」精确查重，数据库唯一索引兜底并发；同销方 + 同日期 + 同金额给出疑似重复提示。
 - **项目与报销**：项目创建 / 编辑 / 归档、批量归类；识别状态与报销状态分开；登记报销与到账、纠正金额与日期并记录操作人；项目汇总四类金额；按筛选导出 CSV。
+- **报销批次**：从同一项目勾选多张「已确认、未报销」发票建立草稿，逐票核对/调整金额后一次登记；登记后锁定清单，单票到账与纠正仍生效，批次详情汇总随单票最新数据更新，并可下载批次 CSV。
 
 ### PostgreSQL（第二阶段）
 
@@ -125,9 +126,9 @@ Docker 用户可直接 `docker compose --profile ocr up -d --build`，并在 `.e
 
 ```bash
 npm run typecheck        # TypeScript 类型检查
-npm run test:isolated    # 全部测试文件：独立进程 + 串行（Linux/容器推荐，74 项）
+npm run test:isolated    # 全部测试文件：独立进程 + 串行（Linux/容器推荐，86 项）
 npm test                 # 同进程模式（历史入口；Linux 容器内可能停顿）
-npm run test:e2e         # SQLite 全链路验收（59 项，临时数据目录）
+npm run test:e2e         # SQLite 全链路验收（78 项，临时数据目录）
 npm run verify-backup    # SQLite 备份 → 恢复 → 校验记录与原件
 
 npm run test:pg          # 仅 PostgreSQL 集成测试（需要可用的 PostgreSQL）
@@ -204,6 +205,7 @@ docker compose -f docker-compose.postgres.yml up -d postgres
 - SQLite：`npm run backup` 生成一致性快照 + 原件 + `manifest.json`；`npm run restore -- <目录>` 校验后恢复。
 - PostgreSQL：`npm run backup:pg` 导出业务表 JSON + 原件 + 清单；`npm run restore:pg -- <目录>` 校验后恢复。
 - 从 SQLite 升级到 PostgreSQL：`npm run migrate:pg -- --sqlite ./data/invoice.db --postgres <url> --storage ./data/files`。
+- SQLite 备份为整库一致性快照；PostgreSQL 备份/恢复与 SQLite→PostgreSQL 迁移的表清单已包含 `reimbursement_batches`、`reimbursement_batch_invoices`、`reimbursement_batch_events`。
 - 升级前请先备份；迁移在启动时自动执行，修改历史迁移会导致启动被拒绝。
 
 ## 目录结构
@@ -242,7 +244,7 @@ docs/                  部署、数据模型、验收报告、复用说明
 - OCR 对明细行表格的列切分能力有限：核心字段（票号、日期、金额、购销方）可靠，明细行以人工核对为准。
 - 单实例部署；SQLite 模式不支持多副本同时写入。
 - 票面解析按常见版式启发式提取，复杂版式可能需要人工修正。
-- 报销批次、Excel 模板、合并打印 PDF、原件 ZIP、分次到账、审批通知尚未实现；视觉模型未接入。
+- 报销批次 v1 只支持整批一次性登记，不支持分次到账或审批流；Excel 模板、合并打印 PDF、原件 ZIP、审批通知尚未实现；视觉模型未接入。
 
 ## 许可证与归属
 

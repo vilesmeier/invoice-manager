@@ -973,6 +973,71 @@ dialog::backdrop {
   font-size: 12.5px;
 }
 
+/* ── 报销批次 ─────────────────────────────────────────────── */
+.badge-draft {
+  background: var(--amber-soft);
+  color: #7a540c;
+}
+
+.badge-registered {
+  background: var(--green-soft);
+  color: #275941;
+}
+
+.batch-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.batch-list-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line);
+  color: inherit;
+}
+
+.batch-list-item:last-child {
+  border-bottom: 0;
+}
+
+.batch-list-item:hover .batch-list-name {
+  color: var(--accent);
+}
+
+.batch-list-name {
+  font-weight: 600;
+  color: var(--ink);
+  transition: color 0.15s ease;
+}
+
+.batch-list-amount {
+  margin-left: auto;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.batch-total-line {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.batch-total-line strong {
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+.table .input.batch-amount,
+.table .input.batch-register-amount {
+  width: 120px;
+  text-align: right;
+  padding: 7px 9px;
+}
+
 @media (max-width: 1080px) {
   .detail-layout {
     grid-template-columns: 1fr;

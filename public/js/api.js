@@ -76,6 +76,29 @@ export const projects = {
   archive: (id) => api(`/api/projects/${id}/archive`, { method: 'POST' }),
 };
 
+export const batches = {
+  list: (params = {}) => api(`/api/reimbursement-batches?${new URLSearchParams(params)}`),
+  detail: (id) => api(`/api/reimbursement-batches/${id}`),
+  create: (payload) => api('/api/reimbursement-batches', { method: 'POST', body: payload }),
+  update: (id, payload) =>
+    api(`/api/reimbursement-batches/${id}`, { method: 'PATCH', body: payload }),
+  addInvoices: (id, invoiceIds) =>
+    api(`/api/reimbursement-batches/${id}/invoices`, {
+      method: 'POST',
+      body: { invoiceIds },
+    }),
+  removeInvoice: (id, invoiceId) =>
+    api(`/api/reimbursement-batches/${id}/invoices/${invoiceId}`, { method: 'DELETE' }),
+  updateAmount: (id, invoiceId, amountCents) =>
+    api(`/api/reimbursement-batches/${id}/invoices/${invoiceId}`, {
+      method: 'PATCH',
+      body: { amountCents },
+    }),
+  register: (id, payload) =>
+    api(`/api/reimbursement-batches/${id}/register`, { method: 'POST', body: payload }),
+  csvUrl: (id) => `/api/reimbursement-batches/${id}/csv`,
+};
+
 export const members = {
   list: () => api('/api/members'),
   create: (payload) => api('/api/members', { method: 'POST', body: payload }),

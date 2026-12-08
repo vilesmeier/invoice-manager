@@ -35,6 +35,11 @@ try {
     force: true,
   });
   console.log(`  ✓ 恢复完成：${restored.invoiceCount} 条记录，${restored.restoredFiles} 个原件`);
+  const expectedBatches = backup.manifest.database.batchCount ?? 0;
+  if (restored.batchCount !== expectedBatches) {
+    throw new Error(`报销批次数量不一致：恢复后 ${restored.batchCount}，备份记录 ${expectedBatches}`);
+  }
+  console.log(`  ✓ 报销批次数量一致：${restored.batchCount} 个`);
 
   console.log('【3】用恢复后的数据启动应用并核对');
   process.env.NODE_ENV = 'test';

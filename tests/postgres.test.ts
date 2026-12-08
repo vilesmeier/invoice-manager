@@ -30,6 +30,7 @@ let baseUrl = '';
 let workDir = '';
 let adminCookie = '';
 let projectId = '';
+let batchId = '';
 let cateringId = '';
 
 async function request(
@@ -151,11 +152,11 @@ test('PostgreSQL 迁移已应用且表结构可用', async () => {
     "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name",
   );
   const names = tables.map((row) => row.table_name);
-  for (const expected of ['invoices', 'projects', 'workspace_members', 'invoice_events', 'schema_migrations']) {
+  for (const expected of ['invoices', 'projects', 'workspace_members', 'invoice_events', 'schema_migrations', 'reimbursement_batches']) {
     assert.ok(names.includes(expected), `缺少表 ${expected}`);
   }
   const applied = await db.all<{ name: string }>('SELECT name FROM schema_migrations ORDER BY name');
-  assert.deepEqual(applied.map((row) => row.name), ['0001_init.sql', '0002_oidc.sql', '0003_phase3.sql']);
+  assert.deepEqual(applied.map((row) => row.name), ['0001_init.sql', '0002_oidc.sql', '0003_phase3.sql', '0004_reimbursement_batches.sql']);
 });
 
 test('登录与工作空间上下文', async () => {
@@ -279,6 +280,80 @@ test('项目汇总四类金额与 SQLite 结果一致', async () => {
   assert.equal(redDetail.data.totalCents, -11300);
 });
 
+test('PG 报销批次登记、并发安全与 CSV', async () => {
+  const createdProject = await request('/api/projects', {
+    method: 'POST',
+    json: { name: 'PG 批次项目' },
+    cookie: adminCookie,
+  });
+  assert.equal(createdProject.status, 201);
+  const batchProjectId = createdProject.data.id;
+  const projectRow = await db.get<{ workspace_id: string }>(
+    'SELECT workspace_id FROM projects WHERE id = ?',
+    [batchProjectId],
+  );
+  assert.ok(projectRow?.workspace_id);
+
+  const now = new Date().toISOString();
+  const batchInvoices = [
+    ['pg-batch-a', '25312000000091000001', 10600],
+    ['pg-batch-b', '25312000000091000002', 31800],
+  ];
+  for (const [id, number, total] of batchInvoices) {
+    await db.run(
+      `INSERT INTO invoices
+         (id, workspace_id, project_id, invoice_type, invoice_number, issue_date,
+          seller_name, buyer_name, amount_excl_tax_cents, tax_cents, total_cents,
+          recognition_status, reimbursement_status, created_at, updated_at)
+       VALUES (?, ?, ?, 'digital_normal', ?, '2025-03-18', 'PG 批次销方', 'PG 批次购方',
+               ?, 0, ?, 'confirmed', 'unreimbursed', ?, ?)`,
+      [id, projectRow.workspace_id, batchProjectId, number, total, total, now, now],
+    );
+  }
+
+  const created = await request('/api/reimbursement-batches', {
+    method: 'POST',
+    json: {
+      projectId: batchProjectId,
+      invoiceIds: batchInvoices.map(([id]) => id),
+      name: 'PG 并发批次',
+    },
+    cookie: adminCookie,
+  });
+  assert.equal(created.status, 201, created.text);
+  batchId = created.data.id;
+
+  const responses = await Promise.all([
+    request(`/api/reimbursement-batches/${batchId}/register`, {
+      method: 'POST',
+      json: { reimbursementDate: '2025-03-22' },
+      cookie: adminCookie,
+    }),
+    request(`/api/reimbursement-batches/${batchId}/register`, {
+      method: 'POST',
+      json: { reimbursementDate: '2025-03-22' },
+      cookie: adminCookie,
+    }),
+  ]);
+  assert.equal(responses.filter((response) => response.status === 200).length, 1);
+  assert.equal(responses.filter((response) => response.status === 409).length, 1);
+
+  const detail = await request(`/api/reimbursement-batches/${batchId}`, { cookie: adminCookie });
+  assert.equal(detail.status, 200);
+  assert.equal(detail.data.status, 'registered');
+  assert.equal(detail.data.summary.registeredCents, 42400);
+  const eventRows = await db.all<{ total: number }>(
+    `SELECT COUNT(*)::int AS total FROM reimbursement_batch_events WHERE batch_id = ? AND action = 'registered'`,
+    [batchId],
+  );
+  assert.equal(Number(eventRows[0].total), 1);
+
+  const csv = await request(`/api/reimbursement-batches/${batchId}/csv`, { cookie: adminCookie });
+  assert.equal(csv.status, 200);
+  assert.deepEqual([...csv.bytes.slice(0, 3)], [0xef, 0xbb, 0xbf]);
+  assert.equal(Buffer.from(csv.bytes).toString('utf8').trim().split('\r\n').length, 3);
+});
+
 test('PG 上 CSV 导出与跨工作空间隔离保持原规则', async () => {
   const csv = await request(`/api/invoices/export.csv?projectId=${projectId}`, { cookie: adminCookie });
   assert.equal(csv.status, 200);
@@ -309,4 +384,8 @@ test('PG 上 CSV 导出与跨工作空间隔离保持原规则', async () => {
   assert.equal(original.status, 404);
   const list = await request('/api/invoices', { cookie: isolatedCookie });
   assert.equal(list.data.total, 0);
+  const batch = await request(`/api/reimbursement-batches/${batchId}`, { cookie: isolatedCookie });
+  assert.equal(batch.status, 404);
+  const batchCsv = await request(`/api/reimbursement-batches/${batchId}/csv`, { cookie: isolatedCookie });
+  assert.equal(batchCsv.status, 404);
 });

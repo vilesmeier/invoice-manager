@@ -17,7 +17,7 @@ import { dumpPostgres, restorePostgres } from './lib/pg-backup-core.mjs';
 const sourceUrl = process.env.DATABASE_URL ?? 'postgres://postgres@127.0.0.1:55432/invoice_migrated';
 const storageDir = resolve(process.env.INVOICE_STORAGE_DIR ?? './data/files');
 const work = resolve('tmp', `verify-pg-${Date.now()}`);
-const targetDatabase = 'invoice_restored';
+const targetDatabase = process.env.PG_VERIFY_TARGET_DATABASE ?? 'invoice_restored';
 const port = Number(process.env.VERIFY_PORT ?? 18082);
 
 function urlWithDatabase(url, database) {
@@ -64,7 +64,7 @@ try {
     force: true,
   });
   console.log(
-    `  ✓ 恢复完成：${restored.restoredFiles} 个原件，逐表记录数一致（invoices=${restored.counts.invoices}）`,
+    `  ✓ 恢复完成：${restored.restoredFiles} 个原件，逐表记录数一致（invoices=${restored.counts.invoices}，batches=${restored.counts.reimbursement_batches}）`,
   );
 
   console.log('【3】用恢复后的数据启动应用并核对');
@@ -94,6 +94,13 @@ try {
   const expected = backup.manifest.database.tables.invoices;
   if (list.total !== expected) throw new Error(`发票数量不一致：恢复后 ${list.total}，备份 ${expected}`);
   console.log(`  ✓ 恢复后发票数量一致：${list.total} 张`);
+
+  const batches = await fetch(`${baseUrl}/api/reimbursement-batches`, { headers: { cookie } }).then((r) => r.json());
+  const expectedBatches = backup.manifest.database.tables.reimbursement_batches;
+  if (batches.total !== expectedBatches) {
+    throw new Error(`报销批次数量不一致：恢复后 ${batches.total}，备份 ${expectedBatches}`);
+  }
+  console.log(`  ✓ 报销批次数量一致：${batches.total} 个`);
 
   const withFile = list.items.find((item) => item.file);
   if (!withFile) throw new Error('恢复数据中没有带原件的发票');

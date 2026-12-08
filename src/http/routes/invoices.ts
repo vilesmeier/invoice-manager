@@ -34,8 +34,9 @@ import {
   type RecognitionQueue,
 } from '../../pdf/recognize.ts';
 import { requireAdmin, requireAuth } from '../auth.ts';
+import { sendCsv } from '../csv.ts';
 import { param } from '../params.ts';
-import { newId, nowIso } from '../../util/time.ts';
+import { nowIso } from '../../util/time.ts';
 
 function normalizeOriginalName(name: string): string {
   const withoutPath = name.split(/[\\/]/).pop() ?? name;
@@ -78,11 +79,6 @@ function parseFilters(query: Request['query']): InvoiceFilters {
   if (typeof query.page === 'string') filters.page = Number.parseInt(query.page, 10) || 1;
   if (typeof query.pageSize === 'string') filters.pageSize = Number.parseInt(query.pageSize, 10) || 50;
   return filters;
-}
-
-function escapeCsv(value: string): string {
-  if (/[",\r\n]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
-  return value;
 }
 
 export function invoiceRoutes(
@@ -143,15 +139,11 @@ export function invoiceRoutes(
   router.get('/export.csv', async (req: Request, res: Response) => {
     const auth = requireAuth(req);
     const items = await listInvoicesForExport(db, auth.workspaceId, parseFilters(req.query));
-    const rows = [INVOICE_CSV_HEADERS, ...invoiceCsvRows(items)];
-    const csv = rows.map((row) => row.map(escapeCsv).join(',')).join('\r\n');
     const date = nowIso().slice(0, 10);
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename="invoices-${date}.csv"; filename*=UTF-8''${encodeURIComponent(`发票台账-${date}.csv`)}`,
-    );
-    res.send(`\uFEFF${csv}`);
+    sendCsv(res, [INVOICE_CSV_HEADERS, ...invoiceCsvRows(items)], {
+      asciiName: `invoices-${date}.csv`,
+      displayName: `发票台账-${date}.csv`,
+    });
   });
 
   router.get('/', async (req: Request, res: Response) => {
