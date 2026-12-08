@@ -5,6 +5,7 @@ import { after, test } from 'node:test';
 import { SqliteDatabase } from '../src/db/sqlite.ts';
 import { migrate } from '../src/db/migrate.ts';
 import { nowIso } from '../src/util/time.ts';
+import { summarizeProject } from '../src/domain/summary.ts';
 
 const workDir = mkdtempSync(join(resolve('tmp'), 'migration-test-'));
 const oldMigrations = join(workDir, 'migrations');
@@ -77,6 +78,95 @@ test('旧 SQLite 库可增量升级到 0004 并保留原数据', async () => {
       ['migration-batch'],
     );
     assert.equal(batch?.status, 'draft');
+  } finally {
+    await db.close();
+  }
+});
+
+test('旧库增量升级到 0005 保留历史单票到账且只计一次', async () => {
+  const upgradeDir = join(workDir, 'migrations-0005');
+  mkdirSync(upgradeDir, { recursive: true });
+  const sourceDir = resolve('migrations', 'sqlite');
+  for (const file of ['0001_init.sql', '0002_oidc.sql', '0003_phase3.sql', '0004_reimbursement_batches.sql']) {
+    copyFileSync(join(sourceDir, file), join(upgradeDir, file));
+  }
+  const db = new SqliteDatabase(join(workDir, 'old-0005.db'));
+  try {
+    const first = await migrate(db, upgradeDir);
+    assert.deepEqual(first.applied, [
+      '0001_init.sql',
+      '0002_oidc.sql',
+      '0003_phase3.sql',
+      '0004_reimbursement_batches.sql',
+    ]);
+    const now = nowIso();
+    await db.run('INSERT INTO workspaces (id, name, created_at) VALUES (?, ?, ?)', [
+      'migration-0005-ws',
+      '0005 升级空间',
+      now,
+    ]);
+    await db.run(
+      'INSERT INTO projects (id, workspace_id, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+      ['migration-0005-project', 'migration-0005-ws', '0005 升级项目', 'active', now, now],
+    );
+    await db.run(
+      `INSERT INTO invoices
+         (id, workspace_id, project_id, invoice_type, invoice_number, issue_date, total_cents,
+          recognition_status, reimbursement_status, reimbursed_amount_cents, reimbursement_date,
+          arrival_date, arrived_amount_cents, created_at, updated_at)
+       VALUES (?, ?, ?, 'digital_normal', ?, '2025-03-18', 10600,
+               'confirmed', 'received', 10600, '2025-03-19', '2025-03-25', 10600, ?, ?)`,
+      [
+        'migration-0005-invoice',
+        'migration-0005-ws',
+        'migration-0005-project',
+        '25312000000099000005',
+        now,
+        now,
+      ],
+    );
+    copyFileSync(
+      join(sourceDir, '0005_batch_arrivals.sql'),
+      join(upgradeDir, '0005_batch_arrivals.sql'),
+    );
+    const second = await migrate(db, upgradeDir);
+    assert.deepEqual(second.applied, ['0005_batch_arrivals.sql']);
+    assert.deepEqual(second.skipped, [
+      '0001_init.sql',
+      '0002_oidc.sql',
+      '0003_phase3.sql',
+      '0004_reimbursement_batches.sql',
+    ]);
+
+    const tables = await db.all<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'reimbursement%' ORDER BY name",
+    );
+    assert.deepEqual(
+      tables.map((row) => row.name),
+      [
+        'reimbursement_batch_arrival_allocations',
+        'reimbursement_batch_arrivals',
+        'reimbursement_batch_events',
+        'reimbursement_batch_invoices',
+        'reimbursement_batches',
+      ],
+    );
+    const invoice = await db.get<{
+      arrived_amount_cents: number;
+      reimbursed_amount_cents: number;
+      reimbursement_status: string;
+    }>(
+      'SELECT arrived_amount_cents, reimbursed_amount_cents, reimbursement_status FROM invoices WHERE id = ?',
+      ['migration-0005-invoice'],
+    );
+    assert.equal(Number(invoice?.arrived_amount_cents), 10600);
+    assert.equal(Number(invoice?.reimbursed_amount_cents), 10600);
+    assert.equal(invoice?.reimbursement_status, 'received');
+
+    const summary = await summarizeProject(db, 'migration-0005-ws', 'migration-0005-project');
+    assert.equal(summary?.registeredCents, 10600);
+    assert.equal(summary?.arrivedCents, 10600);
+    assert.equal(summary?.pendingArrivalCents, 0);
   } finally {
     await db.close();
   }

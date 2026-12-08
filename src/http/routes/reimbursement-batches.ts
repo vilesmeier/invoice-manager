@@ -4,12 +4,15 @@ import type { Database } from '../../db/index.ts';
 import { badRequest, notFound } from '../../domain/errors.ts';
 import {
   addInvoicesToReimbursementBatch,
+  correctReimbursementBatchArrival,
   createReimbursementBatch,
   getReimbursementBatch,
   listReimbursementBatches,
   registerReimbursementBatch,
+  registerReimbursementBatchArrival,
   reimbursementBatchCsv,
   removeInvoiceFromReimbursementBatch,
+  reverseReimbursementBatchArrival,
   updateReimbursementBatch,
   updateReimbursementBatchInvoiceAmount,
 } from '../../domain/reimbursement-batches.ts';
@@ -154,6 +157,44 @@ export function reimbursementBatchRoutes(db: Database, config: AppConfig): Route
       auth.user,
       param(req, 'id'),
       param(req, 'invoiceId'),
+    );
+    res.json(batch);
+  });
+
+  router.post('/:id/arrivals', async (req: Request, res: Response) => {
+    const auth = requireAuth(req);
+    const batch = await registerReimbursementBatchArrival(
+      db,
+      auth.workspaceId,
+      auth.user,
+      param(req, 'id'),
+      req.body ?? {},
+    );
+    res.status(201).json(batch);
+  });
+
+  router.post('/:id/arrivals/:arrivalId/correct', async (req: Request, res: Response) => {
+    const auth = requireAuth(req);
+    const batch = await correctReimbursementBatchArrival(
+      db,
+      auth.workspaceId,
+      auth.user,
+      param(req, 'id'),
+      param(req, 'arrivalId'),
+      req.body ?? {},
+    );
+    res.json(batch);
+  });
+
+  router.post('/:id/arrivals/:arrivalId/reverse', async (req: Request, res: Response) => {
+    const auth = requireAuth(req);
+    const batch = await reverseReimbursementBatchArrival(
+      db,
+      auth.workspaceId,
+      auth.user,
+      param(req, 'id'),
+      param(req, 'arrivalId'),
+      req.body ?? {},
     );
     res.json(batch);
   });

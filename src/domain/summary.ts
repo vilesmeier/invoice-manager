@@ -21,10 +21,15 @@ const SUMMARY_SELECT = `
   COALESCE(SUM(i.total_cents), 0) AS total_cents,
   COALESCE(SUM(CASE WHEN i.reimbursement_status IN ('reimbursed', 'received')
                     THEN i.reimbursed_amount_cents ELSE 0 END), 0) AS registered_cents,
-  COALESCE(SUM(CASE WHEN i.reimbursement_status = 'reimbursed'
-                    THEN i.reimbursed_amount_cents ELSE 0 END), 0) AS pending_cents,
-  COALESCE(SUM(CASE WHEN i.reimbursement_status = 'received'
-                    THEN i.arrived_amount_cents ELSE 0 END), 0) AS arrived_cents,
+  COALESCE(SUM(CASE WHEN i.reimbursement_status IN ('reimbursed', 'received')
+                    THEN CASE
+                      WHEN (COALESCE(i.reimbursed_amount_cents, 0) - COALESCE(i.arrived_amount_cents, 0)) > 0
+                      THEN COALESCE(i.reimbursed_amount_cents, 0) - COALESCE(i.arrived_amount_cents, 0)
+                      ELSE 0
+                    END
+                    ELSE 0 END), 0) AS pending_cents,
+  COALESCE(SUM(CASE WHEN i.reimbursement_status IN ('reimbursed', 'received')
+                    THEN COALESCE(i.arrived_amount_cents, 0) ELSE 0 END), 0) AS arrived_cents,
   COALESCE(SUM(CASE WHEN i.reimbursement_status = 'unreimbursed' THEN 1 ELSE 0 END), 0) AS unreimbursed_count,
   COALESCE(SUM(CASE WHEN i.reimbursement_status = 'reimbursed' THEN 1 ELSE 0 END), 0) AS reimbursed_count,
   COALESCE(SUM(CASE WHEN i.reimbursement_status = 'received' THEN 1 ELSE 0 END), 0) AS received_count
@@ -60,8 +65,8 @@ function toSummary(row: SummaryRow | undefined): Omit<ProjectSummary, 'projectId
  * 项目汇总（仅统计已确认发票）：
  * - totalCents：票面价税合计
  * - registeredCents：已登记报销金额（已报销 + 已到账）
- * - pendingArrivalCents：待到账金额（仅已报销状态）
- * - arrivedCents：实际到账金额（仅已到账状态）
+ * - pendingArrivalCents：已登记报销金额 - 已到账金额（支持部分到账）
+ * - arrivedCents：实际到账金额（含历史单票到账和分次到账）
  */
 export async function summarizeProject(
   db: Database,

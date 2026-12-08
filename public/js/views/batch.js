@@ -17,6 +17,9 @@ const ACTION_LABELS = {
   invoice_removed: '移除发票',
   amount_updated: '调整报销金额',
   registered: '登记报销',
+  arrival_registered: '登记到账',
+  arrival_corrected: '更正到账',
+  arrival_reversed: '撤销到账',
 };
 
 function batchTotal(batch) {
@@ -139,6 +142,282 @@ function openRegisterDialog(batch, onDone) {
   dialog.showModal();
 }
 
+function openArrivalDialog(batch, onDone, arrival = null) {
+  const isCorrection = Boolean(arrival);
+  const oldAllocations = new Map(
+    (arrival?.allocations ?? []).map((allocation) => [allocation.invoiceId, allocation.amountCents]),
+  );
+  const options = batch.invoices
+    .map((item) => {
+      const oldCents = oldAllocations.get(item.invoiceId) ?? 0;
+      const capacityCents = Math.max(item.amountCents - (item.arrivedCents - oldCents), 0);
+      return { item, oldCents, capacityCents };
+    })
+    .filter((option) => option.capacityCents > 0 || option.oldCents > 0);
+  if (!options.length) {
+    toast('批次已结清，没有可分配金额', 'error');
+    return;
+  }
+
+  const dialog = document.createElement('dialog');
+  dialog.innerHTML = `
+    <form method="dialog">
+      <div class="dialog-head"><h3>${isCorrection ? '更正到账记录' : '登记到账'}</h3></div>
+      <div class="dialog-body">
+        <div class="grid-2">
+          <div class="field">
+            <label for="arrival-date">到账日期</label>
+            <input class="input" id="arrival-date" type="date" value="${esc(arrival?.receivedDate ?? todayIso())}" />
+          </div>
+          <div class="field">
+            <label for="arrival-amount">本次实收金额（元）</label>
+            <input class="input" id="arrival-amount" type="number" step="0.01" min="0.01"
+              value="${arrival ? yuanFromCents(arrival.amountCents) : ''}" />
+          </div>
+          <div class="field">
+            <label for="arrival-ref">流水号</label>
+            <input class="input" id="arrival-ref" maxlength="120" value="${esc(arrival?.transactionRef ?? '')}" />
+          </div>
+          <div class="field">
+            <label for="arrival-note">备注</label>
+            <input class="input" id="arrival-note" maxlength="500" value="${esc(arrival?.note ?? '')}" />
+          </div>
+        </div>
+        ${isCorrection ? `<div class="field">
+          <label for="arrival-reason">更正原因</label>
+          <input class="input" id="arrival-reason" maxlength="500" placeholder="必填，原记录会保留" />
+        </div>` : ''}
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>发票</th><th class="num">报销金额</th><th class="num">已到账</th><th class="num">可分配</th><th class="num">本次分配（元）</th></tr></thead>
+            <tbody>
+              ${options
+                .map(
+                  ({ item, oldCents, capacityCents }) => `<tr>
+                    <td>
+                      <div class="row-title">${invoiceLabel(item.invoice)}</div>
+                      <div class="row-sub">${esc(item.invoice.sellerName ?? '—')}${isCorrection && oldCents ? ` · 原分配 ${moneyText(oldCents)}` : ''}</div>
+                    </td>
+                    <td class="num">${moneyText(item.amountCents)}</td>
+                    <td class="num">${moneyText(item.arrivedCents)}</td>
+                    <td class="num">${moneyText(capacityCents)}</td>
+                    <td class="num">
+                      <input class="input arrival-allocation" data-invoice-id="${esc(item.invoiceId)}"
+                        data-capacity="${capacityCents}" type="number" step="0.01" min="0"
+                        value="${yuanFromCents(oldCents)}" />
+                    </td>
+                  </tr>`,
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+        <div class="batch-total-line">
+          <span class="muted">分配到票合计</span>
+          <strong id="arrival-allocation-total">¥0.00</strong>
+          <span class="spacer"></span>
+          <button class="btn btn-sm" type="button" id="fill-arrival-amount">按未到账金额顺序分配</button>
+        </div>
+        <p class="small muted">分配合计必须等于本次实收金额；保存后单票进入「部分到账」或「已到账」。</p>
+        <div id="arrival-error" class="form-error" hidden></div>
+      </div>
+      <div class="dialog-foot">
+        <button class="btn" type="button" data-cancel>取消</button>
+        <button class="btn btn-primary" type="submit">${isCorrection ? '保存更正' : '登记到账'}</button>
+      </div>
+    </form>`;
+
+  document.body.appendChild(dialog);
+  const close = () => {
+    dialog.close();
+    dialog.remove();
+  };
+  const amountInput = dialog.querySelector('#arrival-amount');
+  const totalEl = dialog.querySelector('#arrival-allocation-total');
+  const errorEl = dialog.querySelector('#arrival-error');
+  const allocationInputs = [...dialog.querySelectorAll('.arrival-allocation')];
+  const idempotencyKey =
+    globalThis.crypto?.randomUUID?.() ?? `arrival-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+  function allocationTotal() {
+    let total = 0;
+    for (const input of allocationInputs) {
+      try {
+        total += centsFromYuan(input.value, '分配金额') ?? 0;
+      } catch {
+        return null;
+      }
+    }
+    return total;
+  }
+  function updateTotal() {
+    const total = allocationTotal();
+    totalEl.textContent = total === null ? '金额格式不正确' : moneyText(total);
+  }
+  allocationInputs.forEach((input) => input.addEventListener('input', updateTotal));
+  amountInput.addEventListener('input', updateTotal);
+  updateTotal();
+
+  dialog.querySelector('#fill-arrival-amount').addEventListener('click', () => {
+    const amount = centsFromYuan(amountInput.value, '本次实收金额') ?? 0;
+    let remaining = amount;
+    for (const input of allocationInputs) {
+      const capacity = Number(input.dataset.capacity ?? 0);
+      const allocated = Math.max(0, Math.min(capacity, remaining));
+      input.value = yuanFromCents(allocated);
+      remaining -= allocated;
+    }
+    updateTotal();
+  });
+
+  dialog.querySelector('[data-cancel]').addEventListener('click', close);
+  dialog.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    close();
+  });
+  dialog.querySelector('form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    errorEl.hidden = true;
+    try {
+      const amountCents = centsFromYuan(amountInput.value, '本次实收金额');
+      if (!amountCents || amountCents <= 0) throw new Error('请填写大于 0 的本次实收金额');
+      const allocations = [];
+      for (const input of allocationInputs) {
+        const allocationCents = centsFromYuan(input.value, '分配金额') ?? 0;
+        if (allocationCents < 0) throw new Error('分配金额不能为负数');
+        if (allocationCents > Number(input.dataset.capacity ?? 0)) {
+          throw new Error('某张发票的分配金额超过其未到账金额');
+        }
+        if (allocationCents > 0) {
+          allocations.push({ invoiceId: input.dataset.invoiceId, amountCents: allocationCents });
+        }
+      }
+      const total = allocations.reduce((sum, item) => sum + item.amountCents, 0);
+      if (total !== amountCents) throw new Error('分配到票合计必须等于本次实收金额');
+      const payload = {
+        receivedDate: dialog.querySelector('#arrival-date').value,
+        amountCents,
+        transactionRef: dialog.querySelector('#arrival-ref').value,
+        note: dialog.querySelector('#arrival-note').value,
+        idempotencyKey,
+        allocations,
+      };
+      if (isCorrection) {
+        payload.reason = dialog.querySelector('#arrival-reason').value;
+        await batches.correctArrival(batch.id, arrival.id, payload);
+      } else {
+        await batches.registerArrival(batch.id, payload);
+      }
+      close();
+      toast(isCorrection ? '到账记录已更正' : '到账已登记');
+      await onDone();
+    } catch (error) {
+      errorEl.textContent = error.message;
+      errorEl.hidden = false;
+    }
+  });
+  dialog.showModal();
+}
+
+function openReverseArrivalDialog(batch, arrival, onDone) {
+  const dialog = document.createElement('dialog');
+  dialog.innerHTML = `
+    <form method="dialog">
+      <div class="dialog-head"><h3>撤销到账记录</h3></div>
+      <div class="dialog-body">
+        <p class="small muted">将撤销 ${esc(arrival.receivedDate)} 的 ${moneyText(arrival.amountCents)} 到账记录。原记录不会删除，会保留操作人、时间和原因。</p>
+        <div class="field">
+          <label for="reverse-reason">撤销原因</label>
+          <textarea class="input" id="reverse-reason" rows="3" maxlength="500" required></textarea>
+        </div>
+        <div id="reverse-error" class="form-error" hidden></div>
+      </div>
+      <div class="dialog-foot">
+        <button class="btn" type="button" data-cancel>取消</button>
+        <button class="btn btn-danger" type="submit">确认撤销</button>
+      </div>
+    </form>`;
+  document.body.appendChild(dialog);
+  const close = () => {
+    dialog.close();
+    dialog.remove();
+  };
+  const errorEl = dialog.querySelector('#reverse-error');
+  dialog.querySelector('[data-cancel]').addEventListener('click', close);
+  dialog.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    close();
+  });
+  dialog.querySelector('form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    errorEl.hidden = true;
+    try {
+      const reason = dialog.querySelector('#reverse-reason').value.trim();
+      if (!reason) throw new Error('请填写撤销原因');
+      await batches.reverseArrival(batch.id, arrival.id, { reason });
+      close();
+      toast('到账记录已撤销');
+      await onDone();
+    } catch (error) {
+      errorEl.textContent = error.message;
+      errorEl.hidden = false;
+    }
+  });
+  dialog.showModal();
+}
+
+function arrivalPanel(batch) {
+  const arrivals = batch.arrivals ?? [];
+  return `<div class="panel">
+    <div class="panel-head">
+      <h2>到账记录</h2>
+      <span class="spacer"></span>
+      ${
+        batch.summary.pendingArrivalCents > 0
+          ? '<button class="btn btn-primary" id="register-arrival">登记到账</button>'
+          : '<span class="badge">已结清</span>'
+      }
+    </div>
+    <div class="panel-body">
+      ${
+        arrivals.length
+          ? `<div class="table-wrap"><table class="table">
+              <thead><tr><th>到账日期</th><th class="num">金额</th><th>流水号 / 备注</th><th>逐票分配</th><th>操作人 / 时间</th><th>状态</th><th class="actions">操作</th></tr></thead>
+              <tbody>
+                ${arrivals
+                  .map(
+                    (arrival) => `<tr>
+                      <td>${esc(arrival.receivedDate)}</td>
+                      <td class="num">${moneyText(arrival.amountCents)}</td>
+                      <td><div class="row-title">${esc(arrival.transactionRef)}</div><div class="row-sub">${esc(arrival.note ?? '—')}</div></td>
+                      <td>${arrival.allocations
+                        .map((allocation) => `<div class="row-sub">${esc(allocation.invoiceNumber ?? allocation.invoiceId)} · ${moneyText(allocation.amountCents)}</div>`)
+                        .join('')}</td>
+                      <td><div>${esc(arrival.createdBy ?? '—')}</div><div class="row-sub">${esc(formatDateTime(arrival.createdAt))}</div>${
+                        arrival.reversedAt
+                          ? `<div class="row-sub">撤销：${esc(arrival.reversedBy ?? '—')} · ${esc(formatDateTime(arrival.reversedAt))} · ${esc(arrival.reversalReason ?? '')}</div>`
+                          : ''
+                      }</td>
+                      <td><span class="badge">${esc(arrival.statusLabel)}</span>${
+                        arrival.replacesArrivalId ? '<div class="row-sub">更正记录</div>' : ''
+                      }</td>
+                      <td class="actions">${
+                        arrival.status === 'active'
+                          ? `<button class="btn btn-sm btn-ghost correct-arrival" data-arrival-id="${esc(arrival.id)}">更正</button>
+                             <button class="btn btn-sm btn-ghost reverse-arrival" data-arrival-id="${esc(arrival.id)}">撤销</button>`
+                          : '—'
+                      }</td>
+                    </tr>`,
+                  )
+                  .join('')}
+              </tbody>
+            </table></div>`
+          : '<div class="empty"><h3>尚未登记到账</h3><p>登记第一笔到账后，这里会显示逐笔历史。</p></div>'
+      }
+    </div>
+  </div>`;
+}
+
 export async function renderBatchDetail(view, ctx, batchId) {
   let batch;
   try {
@@ -170,7 +449,7 @@ export async function renderBatchDetail(view, ctx, batchId) {
     ['批次发票', `${summary.invoiceCount} 张`, ''],
     ['票面合计', moneyText(summary.faceTotalCents), 'accent'],
     [draft ? '计划报销' : '已登记报销', moneyText(batchTotal(batch)), ''],
-    ['待到账', moneyText(summary.pendingArrivalCents), 'amber'],
+    ['剩余待到账', moneyText(summary.pendingArrivalCents), 'amber'],
     ['已到账', moneyText(summary.arrivedCents), 'green'],
   ];
 
@@ -213,6 +492,8 @@ export async function renderBatchDetail(view, ctx, batchId) {
         )
         .join('')}
     </div>
+
+    ${!draft ? arrivalPanel(batch) : ''}
 
     ${
       draft
@@ -333,7 +614,7 @@ export async function renderBatchDetail(view, ctx, batchId) {
             </div>
           </div>`
         : `<div class="banner banner-info"><div><strong>发票清单已锁定</strong>
-             仍可在发票详情中登记到账或纠正金额/日期；本页汇总会随单票最新数据更新。</div></div>`
+             到账请在本页「登记到账」中分配；登记或更正后，单票、批次、项目和导出使用同一到账口径。</div></div>`
     }
 
     <div class="panel">
@@ -444,4 +725,21 @@ export async function renderBatchDetail(view, ctx, batchId) {
       openRegisterDialog(batch, rerender);
     });
   }
+
+  const registerArrivalButton = $('#register-arrival');
+  if (registerArrivalButton) {
+    registerArrivalButton.addEventListener('click', () => openArrivalDialog(batch, rerender));
+  }
+  view.querySelectorAll('.correct-arrival').forEach((button) => {
+    button.addEventListener('click', () => {
+      const arrival = batch.arrivals?.find((item) => item.id === button.dataset.arrivalId);
+      if (arrival) openArrivalDialog(batch, rerender, arrival);
+    });
+  });
+  view.querySelectorAll('.reverse-arrival').forEach((button) => {
+    button.addEventListener('click', () => {
+      const arrival = batch.arrivals?.find((item) => item.id === button.dataset.arrivalId);
+      if (arrival) openReverseArrivalDialog(batch, arrival, rerender);
+    });
+  });
 }
