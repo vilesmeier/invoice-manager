@@ -11,6 +11,7 @@
     "start": "node src/server.ts",
     "dev": "node --watch src/server.ts",
     "test": "node --test --test-isolation=none \"tests/*.test.ts\"",
+    "test:isolated": "node --test --test-isolation=process --test-concurrency=1 \"tests/*.test.ts\"",
     "test:e2e": "node scripts/e2e.mjs",
     "typecheck": "tsc --noEmit",
     "samples": "node scripts/make-samples.mjs",
@@ -38,7 +39,6 @@
     "pg": "^8.23.1"
   },
   "devDependencies": {
-    "@embedded-postgres/windows-x64": "^17.12.0-beta.19",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@napi-rs/canvas": "^1.2.1",
     "@types/express": "^5.0.6",
@@ -52,5 +52,8 @@
     "pdfkit": "^0.17.2",
     "typescript": "^7.0.2",
     "zod": "^4.6.7"
+  },
+  "optionalDependencies": {
+    "@embedded-postgres/windows-x64": "^17.12.0-beta.19"
   }
 }

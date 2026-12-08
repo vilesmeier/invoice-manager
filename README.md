@@ -93,6 +93,10 @@ cp .env.example .env
 npm start               # http://127.0.0.1:8080
 ```
 
+开发环境建议在 `.env` 使用独立的 `DATA_DIR=./data/dev`、`SQLITE_PATH=./data/dev/invoice.db`、
+`INVOICE_STORAGE_DIR=./data/dev/files` 与 `APP_PORT=18080`，避免与验收实例共用数据库。管理员密码和数据库连接串
+只写入本地 `.env` 或环境变量（`.env` 已被 `.gitignore` 忽略），不要提交到版本库。
+
 ### 可选：启用本地 OCR
 
 ```bash
@@ -121,7 +125,8 @@ Docker 用户可直接 `docker compose --profile ocr up -d --build`，并在 `.e
 
 ```bash
 npm run typecheck        # TypeScript 类型检查
-npm test                 # 单元 + 接口 + PostgreSQL + OIDC + OCR + 邮箱 + MCP + 助手（70 项）
+npm run test:isolated    # 全部测试文件：独立进程 + 串行（Linux/容器推荐，74 项）
+npm test                 # 同进程模式（历史入口；Linux 容器内可能停顿）
 npm run test:e2e         # SQLite 全链路验收（59 项，临时数据目录）
 npm run verify-backup    # SQLite 备份 → 恢复 → 校验记录与原件
 
@@ -130,12 +135,46 @@ npm run dev:imap        # 本地演示 IMAP 服务器（testuser/testpass，1143
 npm run verify-backup:pg # PostgreSQL 备份恢复验收
 ```
 
-真实 PostgreSQL 可用两种方式提供：
+### Linux 容器与代理
+
+`npm run test:isolated` 使用 `--test-isolation=process --test-concurrency=1`，每个测试文件在独立子进程中串行执行，
+不共享进程状态。这是 Linux 容器中已经验证的运行方式；原有 `npm test` 使用 `--test-isolation=none`，在同进程内执行，
+容器里曾出现停顿，保留用于兼容。
+
+测试会启动并访问 `127.0.0.1` 上的临时 HTTP / OCR / IMAP 服务。如果环境设置了 `HTTP_PROXY` / `HTTPS_PROXY`，
+必须让回环地址绕过代理，否则本地请求会被转发到代理：
 
 ```bash
-# 本机零安装（npm 自带 PostgreSQL 17 二进制，由后台进程托管）
+NO_PROXY=127.0.0.1,localhost,::1 \
+no_proxy=127.0.0.1,localhost,::1 \
+npm run test:isolated
+```
+
+如果代理仍拦截回环请求，可再显式关闭 Node 24 的 fetch 代理开关：
+
+```bash
+NODE_USE_ENV_PROXY=0 npm run test:isolated
+```
+
+### PostgreSQL 测试库
+
+PostgreSQL 测试会重建目标库的 `public` schema，只能指向专用测试库，不要使用业务库：
+
+```bash
+PG_TEST_ADMIN_URL=postgres://postgres@127.0.0.1:55432/postgres \
+PG_TEST_DATABASE=invoice_test_runner \
+npm run test:isolated    # 也可只跑 npm run test:pg
+```
+
+`npm run pg:serve` 依赖 Windows 专用的 `@embedded-postgres/windows-x64`（已改为可选依赖）；Linux 请使用
+Docker 或外部 PostgreSQL，并通过 `PG_TEST_ADMIN_URL` 提供连接。
+
+真实 PostgreSQL 可用以下方式提供（详细步骤见[部署文档](docs/部署.md#10-postgresql-部署)）：
+
+```bash
+# Windows：本机零安装（可选依赖 @embedded-postgres/windows-x64）
 npm run pg:serve
-# 或 Docker
+# 任意平台：Docker
 docker compose -f docker-compose.postgres.yml up -d postgres
 ```
 

@@ -21,7 +21,7 @@ import { RecognitionQueue, ensureStorageDir } from '../src/pdf/recognize.ts';
  */
 const ADMIN_URL =
   process.env.PG_TEST_ADMIN_URL ?? 'postgres://postgres@127.0.0.1:55432/postgres';
-const databaseName = process.env.PG_TEST_DATABASE ?? 'invoice_test_pg';
+const databaseName = process.env.PG_TEST_DATABASE ?? 'invoice_test_runner';
 const databaseUrl = ADMIN_URL.replace(/\/[^/]*$/, `/${databaseName}`);
 
 let server: Server;
@@ -143,7 +143,7 @@ after(async () => {
   await db.close();
   rmSync(workDir, { recursive: true, force: true });
   // 测试库保留为固定名称，下次运行前重置 schema；如需彻底清理：
-  //   psql -c 'DROP DATABASE invoice_test_pg WITH (FORCE)'
+  //   psql -c 'DROP DATABASE invoice_test_runner WITH (FORCE)'
 });
 
 test('PostgreSQL 迁移已应用且表结构可用', async () => {
