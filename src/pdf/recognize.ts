@@ -182,7 +182,7 @@ export class RecognitionQueue {
 
       const textParsed =
         extracted.charCount >= this.#config.recognition.minTextChars
-          ? parseInvoiceText(extracted.lines, extracted.text)
+          ? parseInvoiceText(extracted.lines, extracted.text, extracted.fragments)
           : null;
       const missingCritical = textParsed
         ? CRITICAL_FIELDS.filter((field) => textParsed.missing.includes(field))
