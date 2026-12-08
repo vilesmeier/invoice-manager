@@ -78,4 +78,4 @@
 - [x] `npm run test:e2e`（78/78）
 - [x] XLSX 实际读取/导出验证（XML + ZIP）
 - [ ] 浏览器点击验收（dsh-browser guest 被隔离，未执行）
-- [ ] 提交并推送（待执行）
+- [x] 提交并推送（c367cfe）
