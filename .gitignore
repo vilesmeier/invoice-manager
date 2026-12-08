@@ -9,9 +9,6 @@ dist/
 coverage/
 tmp/
 assets/fonts/*.ttf
-ocr-service/tessdata/
-ocr-service/tessdata-cache/
-ocr-service/tmp-*.png
 .DS_Store
 Thumbs.db
 

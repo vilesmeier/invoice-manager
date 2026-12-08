@@ -12,6 +12,3 @@ screenshots
 docs
 tests
 *.md
-ocr-service/node_modules
-ocr-service/tessdata
-ocr-service/tessdata-cache

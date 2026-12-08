@@ -46,7 +46,7 @@ export type RecognitionSource = (typeof RECOGNITION_SOURCES)[number];
 
 export const RECOGNITION_SOURCE_LABELS: Record<RecognitionSource, string> = {
   text_layer: 'PDF 文字层',
-  ocr: '本地 OCR',
+  ocr: 'DeepSeek OCR',
   vision: '视觉模型',
   manual: '人工录入',
 };

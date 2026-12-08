@@ -1,4 +1,4 @@
-# 构建并发布两个镜像到 GitHub Container Registry（GHCR）。
+# 构建并发布主应用镜像到 GitHub Container Registry（GHCR）。
 #
 # 本仓库主仓在 Gitea，通过 .gitea/workflows/mirror_push.yml 镜像到 GitHub；
 # 本工作流只在 GitHub 侧的镜像仓库真正执行（GITHUB_TOKEN 只能用于 GitHub）：
@@ -10,8 +10,8 @@
 #
 # 产物：
 #   ghcr.io/<owner>/<repo>:<branch|tag>       主应用
-#   ghcr.io/<owner>/<repo>-ocr:<branch|tag>   OCR 服务
-name: Build and publish Docker images
+#   OCR 通过 DeepSeek OCR API 调用，不再单独发布 OCR 镜像。
+name: Build and publish Docker image
 
 on:
   push:
@@ -31,23 +31,11 @@ concurrency:
 
 jobs:
   publish:
-    name: publish (${{ matrix.name }})
+    name: publish app
     # 仅在 GitHub 上执行；Gitea 的 github.server_url 是自建实例地址。
     if: ${{ github.server_url == 'https://github.com' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: app
-            image: ghcr.io/${{ github.repository }}
-            context: .
-            cache-scope: invoice-ledger
-          - name: ocr
-            image: ghcr.io/${{ github.repository }}-ocr
-            context: ./ocr-service
-            cache-scope: invoice-ledger-ocr
 
     steps:
       - uses: actions/checkout@v6
@@ -67,7 +55,7 @@ jobs:
       - uses: docker/metadata-action@v6
         id: meta
         with:
-          images: ${{ matrix.image }}
+          images: ghcr.io/${{ github.repository }}
           flavor: latest=false
           tags: |
             type=ref,event=branch
@@ -75,10 +63,9 @@ jobs:
 
       - uses: docker/build-push-action@v7
         with:
-          context: ${{ matrix.context }}
+          context: .
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # 两个镜像使用独立 scope，避免互相覆盖 GHA 缓存。
-          cache-from: type=gha,scope=${{ matrix.cache-scope }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.cache-scope }}
+          cache-from: type=gha,scope=invoice-ledger
+          cache-to: type=gha,mode=max,scope=invoice-ledger

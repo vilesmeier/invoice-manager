@@ -84,7 +84,7 @@ export function sourceBadge(source) {
   if (!source) return '';
   const labels = {
     text_layer: 'PDF 文字层',
-    ocr: '本地 OCR',
+    ocr: 'DeepSeek OCR',
     vision: '视觉模型',
     manual: '人工',
   };

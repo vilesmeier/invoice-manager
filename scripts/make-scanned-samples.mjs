@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * 生成「扫描件」样本：把文本型发票渲染成图片，再嵌入新的 PDF（无文字层）。
- * 用于验证本地 OCR、前导零、红字负数与同票不同文件查重。
+ * 用于验证扫描件 OCR（DeepSeek OCR API）、前导零、红字负数与同票不同文件查重。
  *
  * 依赖：pdfjs-dist、@napi-rs/canvas、pdfkit
  * 用法：node scripts/make-scanned-samples.mjs
