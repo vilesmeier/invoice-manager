@@ -1,6 +1,6 @@
 {
   "name": "invoice-ledger",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "中文自托管发票管理与报销台账（第一阶段：SQLite + PDF 文字层）",
@@ -25,10 +25,13 @@
     "backup:pg": "node scripts/backup-pg.mjs",
     "restore:pg": "node scripts/restore-pg.mjs",
     "verify-backup:pg": "node scripts/verify-pg-backup.mjs",
-    "samples:scanned": "node scripts/make-scanned-samples.mjs"
+    "samples:scanned": "node scripts/make-scanned-samples.mjs",
+    "dev:imap": "node scripts/dev-imap.mjs"
   },
   "dependencies": {
     "express": "^5.3.0",
+    "imapflow": "^2.12.2",
+    "mailparser": "^3.15.2",
     "multer": "^2.5.0",
     "openid-client": "^6.9.1",
     "pdfjs-dist": "^5.4.149",
@@ -36,14 +39,18 @@
   },
   "devDependencies": {
     "@embedded-postgres/windows-x64": "^17.12.0-beta.19",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@napi-rs/canvas": "^1.2.1",
     "@types/express": "^5.0.6",
     "@types/multer": "^2.3.0",
     "@types/node": "^26.6.11",
     "@types/pdfkit": "^0.17.7",
     "@types/pg": "^8.23.1",
+    "hoodiecrow-imap": "^3.3.1",
+    "nodemailer": "^10.6.4",
     "oidc-provider": "^9.16.1",
     "pdfkit": "^0.17.2",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "zod": "^4.6.7"
   }
 }

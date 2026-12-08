@@ -1,4 +1,4 @@
-import { pathToFileURL } from 'node:url';
+﻿import { pathToFileURL } from 'node:url';
 import type { Server } from 'node:http';
 import type { AppConfig } from './config.ts';
 import { loadConfig } from './config.ts';
@@ -7,6 +7,7 @@ import { openAndMigrate } from './db/open.ts';
 import { bootstrap, type BootstrapResult } from './bootstrap.ts';
 import { createApp } from './http/app.ts';
 import { RecognitionQueue, ensureStorageDir } from './pdf/recognize.ts';
+import { MailScheduler } from './mail/service.ts';
 import { logger } from './util/logger.ts';
 
 export interface Runtime {
@@ -30,6 +31,7 @@ export async function start(): Promise<Runtime> {
   for (const warning of boot.warnings) logger.warn(warning);
 
   const queue = new RecognitionQueue(db, config);
+  const mailScheduler = new MailScheduler(db, config, queue);
 
   // 崩溃/重建后恢复：识别中的任务回到待处理，并重新入队
   await db.run("UPDATE invoices SET recognition_status = 'pending' WHERE recognition_status = 'recognizing'");
@@ -45,6 +47,8 @@ export async function start(): Promise<Runtime> {
     const instance = app.listen(config.port, config.host, () => resolve(instance));
     instance.on('error', reject);
   });
+
+  if (config.mail.schedulerEnabled) mailScheduler.start();
 
   logger.info('invoice-ledger started', {
     url: `http://${config.host}:${config.port}`,
@@ -62,6 +66,7 @@ export async function start(): Promise<Runtime> {
 
   const shutdown = async (signal: string): Promise<void> => {
     logger.info('shutting down', { signal });
+    mailScheduler.stop();
     server.close();
     await db.close();
     process.exit(0);

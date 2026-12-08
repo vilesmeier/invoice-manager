@@ -14,3 +14,8 @@ ocr-service/tessdata-cache/
 ocr-service/tmp-*.png
 .DS_Store
 Thumbs.db
+
+# 根目录临时文件
+tmp-*.mjs
+tmp-*.pdf
+

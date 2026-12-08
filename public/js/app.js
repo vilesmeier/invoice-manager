@@ -1,10 +1,12 @@
-import { auth, system } from './api.js';
+﻿import { auth, system } from './api.js';
 import { toast } from './util.js';
 import { renderLogin } from './views/login.js';
 import { renderInbox } from './views/inbox.js';
 import { renderDetail } from './views/detail.js';
 import { renderProjects } from './views/projects.js';
 import { renderMembers } from './views/members.js';
+import { renderSettings } from './views/settings.js';
+import { renderAssistant } from './views/assistant.js';
 
 const root = document.getElementById('app');
 const ctx = {
@@ -28,6 +30,8 @@ function renderShell() {
       <nav class="nav">
         <a href="#/inbox" data-nav="inbox">台账</a>
         <a href="#/projects" data-nav="projects">项目</a>
+        <a href="#/assistant" data-nav="assistant">助手</a>
+        
         ${isAdmin ? '<a href="#/members" data-nav="members">成员</a>' : ''}
       </nav>
       <div class="topbar-right">
@@ -83,6 +87,16 @@ async function route() {
     if (segments[0] === 'members') {
       setActiveNav('members');
       await renderMembers(view, ctx);
+      return;
+    }
+    if (segments[0] === 'settings') {
+      setActiveNav('settings');
+      await renderSettings(view, ctx);
+      return;
+    }
+    if (segments[0] === 'assistant') {
+      setActiveNav('assistant');
+      await renderAssistant(view, ctx);
       return;
     }
     setActiveNav('inbox');

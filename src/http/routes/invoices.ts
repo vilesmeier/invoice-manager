@@ -6,6 +6,7 @@ import type { AppConfig } from '../../config.ts';
 import type { Database } from '../../db/index.ts';
 import { badRequest, notFound, payloadTooLarge } from '../../domain/errors.ts';
 import { findFileBySha } from '../../domain/dedupe.ts';
+import { ingestPdf } from '../../domain/ingest.ts';
 import {
   INVOICE_CSV_HEADERS,
   assignProject,
@@ -103,79 +104,32 @@ export function invoiceRoutes(
     const results: Array<Record<string, unknown>> = [];
     for (const file of files) {
       const originalName = normalizeOriginalName(file.originalname);
-      const buffer = file.buffer;
+      const result = await ingestPdf(db, config, queue, {
+        workspaceId: auth.workspaceId,
+        userId: auth.user.id,
+        actorName: auth.user.name,
+        buffer: file.buffer,
+        originalName,
+        source: 'upload',
+      });
 
-      if (buffer.length < 5 || buffer.subarray(0, 5).toString('latin1') !== '%PDF-') {
-        results.push({ fileName: originalName, status: 'rejected', message: '不是有效的 PDF 文件' });
-        continue;
-      }
-      if (buffer.length > config.upload.maxFileBytes) {
-        results.push({
-          fileName: originalName,
-          status: 'rejected',
-          message: `文件超过 ${Math.round(config.upload.maxFileBytes / 1024 / 1024)}MB 限制`,
-        });
-        continue;
-      }
-
-      const sha256 = createHash('sha256').update(buffer).digest('hex');
-      const duplicate = await findFileBySha(db, workspaceId(auth), sha256);
-      if (duplicate) {
+      if (result.status === 'duplicate') {
         results.push({
           fileName: originalName,
           status: 'duplicate',
           message: '该 PDF 已上传过（文件 SHA-256 相同）',
-          existingInvoiceId: duplicate.id,
-          existingInvoiceNumber: duplicate.invoiceNumber,
-          existingOriginalName: duplicate.originalName,
+          existingInvoiceId: result.duplicateInvoiceId,
         });
-        continue;
-      }
-
-      let pageCount: number;
-      try {
-        pageCount = await countPdfPages(new Uint8Array(buffer));
-      } catch (error) {
+      } else if (result.status === 'rejected') {
+        results.push({ fileName: originalName, status: 'rejected', message: result.message });
+      } else {
         results.push({
           fileName: originalName,
-          status: 'rejected',
-          message: `PDF 解析失败：${error instanceof Error ? error.message : String(error)}`,
+          status: 'accepted',
+          invoiceId: result.invoiceId,
+          pageCount: result.pageCount,
         });
-        continue;
       }
-      if (pageCount > config.upload.maxPages) {
-        results.push({
-          fileName: originalName,
-          status: 'rejected',
-          message: `PDF 页数 ${pageCount} 超过限制 ${config.upload.maxPages} 页`,
-        });
-        continue;
-      }
-
-      const fileId = newId();
-      const storagePath = buildStoragePath(auth.workspaceId, fileId);
-      const absolutePath = absoluteStoragePath(config, storagePath);
-      ensureParentDir(absolutePath);
-      writeFileSync(absolutePath, buffer);
-
-      const created = await createUploadedInvoice(db, {
-        workspaceId: auth.workspaceId,
-        userId: auth.user.id,
-        actorName: auth.user.name,
-        storagePath,
-        originalName,
-        sha256,
-        sizeBytes: buffer.length,
-        mimeType: 'application/pdf',
-        pageCount,
-      });
-      queue.enqueue({ workspaceId: auth.workspaceId, invoiceId: created.invoiceId, trigger: 'upload' });
-      results.push({
-        fileName: originalName,
-        status: 'accepted',
-        invoiceId: created.invoiceId,
-        pageCount,
-      });
     }
 
     res.status(200).json({

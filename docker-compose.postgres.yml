@@ -1,4 +1,4 @@
-services:
+﻿services:
   postgres:
     image: postgres:17-alpine
     container_name: invoice-ledger-postgres
@@ -23,7 +23,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: invoice-ledger:0.2.0
+    image: invoice-ledger:0.3.0
     container_name: invoice-ledger
     restart: unless-stopped
     depends_on:

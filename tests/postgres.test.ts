@@ -155,7 +155,7 @@ test('PostgreSQL 迁移已应用且表结构可用', async () => {
     assert.ok(names.includes(expected), `缺少表 ${expected}`);
   }
   const applied = await db.all<{ name: string }>('SELECT name FROM schema_migrations ORDER BY name');
-  assert.deepEqual(applied.map((row) => row.name), ['0001_init.sql', '0002_oidc.sql']);
+  assert.deepEqual(applied.map((row) => row.name), ['0001_init.sql', '0002_oidc.sql', '0003_phase3.sql']);
 });
 
 test('登录与工作空间上下文', async () => {

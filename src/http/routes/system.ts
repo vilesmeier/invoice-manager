@@ -9,7 +9,7 @@ import { REIMBURSEMENT_LABELS } from '../../domain/reimbursement.ts';
 import { summarizeWorkspace } from '../../domain/summary.ts';
 import { requireAuth } from '../auth.ts';
 
-const VERSION = process.env.APP_VERSION ?? '0.2.0';
+const VERSION = process.env.APP_VERSION ?? '0.3.0';
 
 export function systemRoutes(db: Database, config: AppConfig): Router {
   const router = Router();

@@ -1,10 +1,10 @@
-# 票夹 · 发票管理与报销台账
+﻿# 票夹 · 发票管理与报销台账
 
 面向个人与小团队的中文、自托管发票台账。优先支持中国数电发票与增值税电子发票 PDF，
 把「上传 → 识别 → 核对 → 归类 → 查重 → 报销 → 到账 → 汇总 → 导出」做成一条闭环。
 
-当前版本：**第二阶段（v0.2.0）**——新增 PostgreSQL、标准 OIDC 登录与可独立部署的本地中文 OCR；
-SQLite 仍是默认模式，应用默认只监听 `127.0.0.1`。发布说明见 [v0.2.0](docs/releases/v0.2.0.md)。
+当前版本：**第三阶段（v0.3.0）**——在 PostgreSQL / OIDC / 本地 OCR 之上，新增邮箱自动导入、只读 MCP Server 与内置台账助手；
+SQLite 仍是默认模式，应用默认只监听 `127.0.0.1`。
 
 ![台账](screenshots/02-inbox.png)
 
@@ -36,6 +36,26 @@ SQLite 仍是默认模式，应用默认只监听 `127.0.0.1`。发布说明见 
 - 登录成功不等于授权：新用户默认没有工作空间成员资格，管理员按邮箱添加成员后才可访问。
 - 本地密码登录默认在 OIDC 模式下关闭，可通过 `LOCAL_LOGIN_ENABLED=true` 保留兜底管理员。
 - 权限差异与跨工作空间隔离沿用第一阶段规则。
+
+### 邮箱自动导入（3A）
+
+- 每个工作空间可配置一个 IMAP 邮箱与文件夹，支持测试连接、定时/立即同步、暂停与导入记录。
+- 只读同步（不改变邮件已读状态），只保存 UIDVALIDITY/UID、Message-ID、主题、发件人与日期等元数据。
+- 复用上传的校验、独立原件存储、识别队列与查重；发票来源显示为「邮箱」。
+- 按邮件/文件夹/UIDVALIDITY/UID/附件标识记录进度，重复同步幂等；失败附件可单独重试。
+
+### MCP Server（3B）
+
+- `mcp-server/` 提供 stdio 桥接，外部 Agent 通过只读 Bearer 凭据访问。
+- 五个只读工具：发票搜索、发票详情、疑似重复、项目汇总、待到账查询；支持筛选与分页。
+- 凭据绑定工作空间、只读 scope，可过期与撤销；每次调用在服务端校验。
+
+### 内置助手（3C）
+
+- 页面内助手支持按项目/日期/状态查询、待到账、解释疑似重复与归类建议。
+- 与 MCP 共用受权限约束的查询；金额由后端汇总，链接由服务端生成。
+- 模型可选（OpenAI 兼容，默认关闭）；不可用时自动回退内置查询。
+- 归类建议只读展示依据，用户确认后走现有归类与审计。
 
 ### 本地 OCR（第二阶段）
 
@@ -101,11 +121,12 @@ Docker 用户可直接 `docker compose --profile ocr up -d --build`，并在 `.e
 
 ```bash
 npm run typecheck        # TypeScript 类型检查
-npm test                 # 单元 + 接口 + PostgreSQL + OIDC + OCR（50 项）
+npm test                 # 单元 + 接口 + PostgreSQL + OIDC + OCR + 邮箱 + MCP + 助手（70 项）
 npm run test:e2e         # SQLite 全链路验收（59 项，临时数据目录）
 npm run verify-backup    # SQLite 备份 → 恢复 → 校验记录与原件
 
 npm run test:pg          # 仅 PostgreSQL 集成测试（需要可用的 PostgreSQL）
+npm run dev:imap        # 本地演示 IMAP 服务器（testuser/testpass，1143）
 npm run verify-backup:pg # PostgreSQL 备份恢复验收
 ```
 

@@ -117,6 +117,21 @@ export interface AppConfig {
     readonly model: string;
     readonly apiKey: string;
   };
+  readonly mail: {
+    readonly credentialKey: string;
+    readonly defaultIntervalMinutes: number;
+    readonly maxMessagesPerSync: number;
+    readonly maxAttachmentBytes: number;
+    readonly schedulerEnabled: boolean;
+  };
+  readonly assistant: {
+    readonly enabled: boolean;
+    readonly baseUrl: string;
+    readonly model: string;
+    readonly apiKey: string;
+    readonly timeoutMs: number;
+    readonly maxSteps: number;
+  };
 }
 
 export function loadConfig(): AppConfig {
@@ -210,6 +225,21 @@ export function loadConfig(): AppConfig {
       baseUrl: str('VISION_BASE_URL', ''),
       model: str('VISION_MODEL', ''),
       apiKey: str('VISION_API_KEY', ''),
+    },
+    mail: {
+      credentialKey: str('MAIL_CREDENTIAL_KEY', ''),
+      defaultIntervalMinutes: Math.max(5, int('MAIL_DEFAULT_INTERVAL_MINUTES', 15)),
+      maxMessagesPerSync: Math.max(1, int('MAIL_MAX_MESSAGES_PER_SYNC', 50)),
+      maxAttachmentBytes: int('MAIL_MAX_ATTACHMENT_MB', 10) * 1024 * 1024,
+      schedulerEnabled: bool('MAIL_SCHEDULER_ENABLED', true),
+    },
+    assistant: {
+      enabled: bool('ASSISTANT_ENABLED', false),
+      baseUrl: str('ASSISTANT_BASE_URL', ''),
+      model: str('ASSISTANT_MODEL', ''),
+      apiKey: str('ASSISTANT_API_KEY', ''),
+      timeoutMs: int('ASSISTANT_TIMEOUT_MS', 60000),
+      maxSteps: Math.max(1, int('ASSISTANT_MAX_STEPS', 6)),
     },
   };
 }

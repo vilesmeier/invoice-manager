@@ -87,6 +87,8 @@ export interface InvoiceRow {
   confirmed_by: string | null;
   created_by: string | null;
   created_at: string;
+  source: string;
+  source_meta_json: string | null;
   updated_at: string;
 }
 
@@ -131,6 +133,9 @@ export interface InvoiceDto {
   id: string;
   projectId: string | null;
   projectName: string | null;
+  source: 'upload' | 'email';
+  sourceLabel: string;
+  sourceMeta: Record<string, unknown> | null;
   invoiceType: InvoiceType | null;
   invoiceTypeLabel: string;
   invoiceCode: string | null;
@@ -240,11 +245,15 @@ export function computeMissingFields(row: {
 
 function toDto(row: InvoiceJoinedRow): InvoiceDto {
   const type = isInvoiceType(row.invoice_type) ? row.invoice_type : null;
-  const source = row.recognition_source as RecognitionSource | null;
+  const recognitionSource = row.recognition_source as RecognitionSource | null;
+  const invoiceSource = row.source === 'email' ? 'email' : 'upload';
   return {
     id: row.id,
     projectId: row.project_id,
     projectName: row.project_name,
+    source: invoiceSource,
+    sourceLabel: invoiceSource === 'email' ? '邮箱' : '上传',
+    sourceMeta: parseJson<Record<string, unknown> | null>(row.source_meta_json, null),
     invoiceType: type,
     invoiceTypeLabel: type ? INVOICE_TYPE_LABELS[type] : '未识别',
     invoiceCode: row.invoice_code,
@@ -262,8 +271,10 @@ function toDto(row: InvoiceJoinedRow): InvoiceDto {
     extension: parseJson<Record<string, string>>(row.extension_json, {}),
     recognitionStatus: row.recognition_status,
     recognitionStatusLabel: RECOGNITION_LABELS[row.recognition_status] ?? row.recognition_status,
-    recognitionSource: source,
-    recognitionSourceLabel: source ? (RECOGNITION_SOURCE_LABELS[source] ?? source) : null,
+    recognitionSource: recognitionSource,
+    recognitionSourceLabel: recognitionSource
+      ? (RECOGNITION_SOURCE_LABELS[recognitionSource] ?? recognitionSource)
+      : null,
     recognitionError:
       row.recognition_error || row.recognition_error_code
         ? { code: row.recognition_error_code, message: row.recognition_error }
@@ -497,6 +508,8 @@ export async function createUploadedInvoice(
     sizeBytes: number;
     mimeType: string;
     pageCount: number;
+    source?: 'upload' | 'email';
+    sourceMeta?: Record<string, unknown> | null;
   },
 ): Promise<{ invoiceId: string; fileId: string }> {
   const invoiceId = newId();
@@ -506,9 +519,18 @@ export async function createUploadedInvoice(
   await db.transaction(async (tx) => {
     await tx.run(
       `INSERT INTO invoices (id, workspace_id, project_id, file_id, recognition_status,
-                             reimbursement_status, created_by, created_at, updated_at)
-       VALUES (?, ?, NULL, NULL, 'pending', 'unreimbursed', ?, ?, ?)`,
-      [invoiceId, input.workspaceId, input.userId, now, now],
+                             reimbursement_status, created_by, created_at, updated_at,
+                             source, source_meta_json)
+       VALUES (?, ?, NULL, NULL, 'pending', 'unreimbursed', ?, ?, ?, ?, ?)`,
+      [
+        invoiceId,
+        input.workspaceId,
+        input.userId,
+        now,
+        now,
+        input.source ?? 'upload',
+        input.sourceMeta ? JSON.stringify(input.sourceMeta) : null,
+      ],
     );
     await tx.run(
       `INSERT INTO invoice_files (id, workspace_id, invoice_id, original_name, storage_path,

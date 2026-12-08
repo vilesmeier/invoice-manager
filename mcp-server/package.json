@@ -1,0 +1,17 @@
+﻿{
+  "name": "invoice-ledger-mcp",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "description": "票夹 MCP Server（stdio）：只读发票搜索、详情、疑似重复、项目汇总与待到账",
+  "bin": {
+    "invoice-ledger-mcp": "server.mjs"
+  },
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  }
+}

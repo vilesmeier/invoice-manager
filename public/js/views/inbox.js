@@ -1,4 +1,4 @@
-import { invoices, projects, system } from '../api.js';
+﻿import { invoices, projects, system } from '../api.js';
 import { badge, debounce, esc, fmtMoney, moneyText, toast } from '../util.js';
 
 const RECOGNITION_OPTIONS = [

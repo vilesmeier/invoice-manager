@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+﻿import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
@@ -8,8 +8,12 @@ import { ApiError, unauthorized } from '../domain/errors.ts';
 import type { RecognitionQueue } from '../pdf/recognize.ts';
 import { logger } from '../util/logger.ts';
 import { attachAuth } from './auth.ts';
+import { assistantRoutes } from './routes/assistant.ts';
 import { authRoutes } from './routes/auth.ts';
 import { invoiceRoutes } from './routes/invoices.ts';
+import { mailRoutes } from './routes/mail.ts';
+import { mcpRoutes } from './routes/mcp.ts';
+import { tokenRoutes } from './routes/tokens.ts';
 import { memberRoutes } from './routes/members.ts';
 import { oidcRoutes } from './routes/oidc.ts';
 import { projectRoutes } from './routes/projects.ts';
@@ -43,6 +47,8 @@ export function createApp({ config, db, queue }: AppDependencies): Express {
   app.use(systemRoutes(db, config));
   app.use('/api/auth', authRoutes(db, config));
   app.use('/api/auth/oidc', oidcRoutes(db, config));
+  // MCP 只读接口使用 Bearer Token，独立于会话鉴权
+  app.use('/api/mcp', mcpRoutes(db, config));
 
   // 其余 API 全部要求登录
   app.use('/api', (req, _res, next) => {
@@ -54,6 +60,9 @@ export function createApp({ config, db, queue }: AppDependencies): Express {
   app.use('/api/invoices', invoiceRoutes(db, config, queue));
   app.use('/api/projects', projectRoutes(db));
   app.use('/api/members', memberRoutes(db));
+  app.use('/api/mail', mailRoutes(db, config, queue));
+  app.use('/api/tokens', tokenRoutes(db));
+  app.use('/api/assistant', assistantRoutes(db, config));
 
   app.use(express.static(config.publicDir, { index: false, maxAge: config.env === 'production' ? '1h' : 0 }));
 
