@@ -56,6 +56,7 @@ function resolvedPath(name: string, fallback: string): string {
 }
 
 export type AuthMode = 'local' | 'oidc';
+export type OcrPurpose = 'text_recognition' | 'rich_layout_recognition';
 export type DatabaseDriver = 'sqlite' | 'postgres';
 
 export interface AppConfig {
@@ -108,7 +109,9 @@ export interface AppConfig {
   };
   readonly ocr: {
     readonly enabled: boolean;
-    readonly serviceUrl: string;
+    readonly apiUrl: string;
+    readonly apiKey: string;
+    readonly purpose: OcrPurpose;
     readonly timeoutMs: number;
   };
   readonly vision: {
@@ -167,6 +170,17 @@ export function loadConfig(): AppConfig {
   const oidcRedirectUri = str('OIDC_REDIRECT_URI', `${appBaseUrl}/api/auth/oidc/callback`);
   const localLoginDefault = authMode === 'local';
 
+  const ocrEnabled = bool('OCR_ENABLED', false);
+  const ocrPurpose = str('OCR_PURPOSE', 'text_recognition');
+  if (ocrPurpose !== 'text_recognition' && ocrPurpose !== 'rich_layout_recognition') {
+    throw new Error('OCR_PURPOSE 只能是 text_recognition 或 rich_layout_recognition');
+  }
+  const ocrApiUrl = str('OCR_API_URL', 'https://api.deepseek.com/v1/tools/ocr');
+  const ocrApiKey = str('OCR_API_KEY', '') || str('DEEPSEEK_API_KEY', '');
+  if (ocrEnabled && (!ocrApiUrl || !ocrApiKey)) {
+    throw new Error('OCR_ENABLED=true 时必须配置 OCR_API_URL 与 OCR_API_KEY（或 DEEPSEEK_API_KEY）');
+  }
+
   return {
     env: str('NODE_ENV', 'development'),
     host,
@@ -216,9 +230,11 @@ export function loadConfig(): AppConfig {
       workspaceName: str('WORKSPACE_NAME', '默认工作空间'),
     },
     ocr: {
-      enabled: bool('OCR_ENABLED', false),
-      serviceUrl: str('OCR_SERVICE_URL', ''),
-      timeoutMs: int('OCR_TIMEOUT_MS', 60000),
+      enabled: ocrEnabled,
+      apiUrl: ocrApiUrl,
+      apiKey: ocrApiKey,
+      purpose: ocrPurpose as OcrPurpose,
+      timeoutMs: Math.max(1000, int('OCR_TIMEOUT_MS', 180000)),
     },
     vision: {
       enabled: bool('VISION_ENABLED', false),

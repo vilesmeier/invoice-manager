@@ -3,7 +3,7 @@
 面向个人与小团队的中文、自托管发票台账。优先支持中国数电发票与增值税电子发票 PDF，
 把「上传 → 识别 → 核对 → 归类 → 查重 → 报销 → 到账 → 汇总 → 导出」做成一条闭环。
 
-当前版本：**第三阶段（v0.3.0）**——在 PostgreSQL / OIDC / 本地 OCR 之上，新增邮箱自动导入、只读 MCP Server 与内置台账助手；
+当前版本：**第三阶段（v0.3.0）**——在 PostgreSQL / OIDC / DeepSeek OCR API 之上，新增邮箱自动导入、只读 MCP Server 与内置台账助手；
 SQLite 仍是默认模式，应用默认只监听 `127.0.0.1`。
 
 ![台账](screenshots/02-inbox.png)
@@ -58,13 +58,13 @@ SQLite 仍是默认模式，应用默认只监听 `127.0.0.1`。
 - 模型可选（OpenAI 兼容，默认关闭）；不可用时自动回退内置查询。
 - 归类建议只读展示依据，用户确认后走现有归类与审计。
 
-### 本地 OCR（第二阶段）
+### 扫描件 OCR（DeepSeek OCR API）
 
-- 独立部署的 OCR 服务（`ocr-service/`）：PDF 内嵌图像解码 + tesseract.js 中文识别，输出文本与按坐标重建的行。
-- 主应用文字层优先；扫描件、混合 PDF 或缺少票号 / 日期 / 价税合计时调用 OCR 补缺。
-- OCR 结果逐字段标记来源（`ocr`），与文字层冲突进入待核对；重新识别保留人工确认值。
-- 服务超时 / 不可用 / 无可用图像 → 发票进入「识别失败」，可重试或手工录入，不会停在「识别中」。
-- 云端视觉模型保持关闭，本阶段只接入本地 OCR。
+- 主应用文字层优先；扫描件、混合 PDF 或缺少票号 / 日期 / 价税合计时，将 PDF 发送到 [DeepSeek OCR API](https://api-docs.deepseek.com/api/ocr/)（`/v1/tools/ocr`），按页返回文本与版面 token。
+- OCR 补齐的字段标记来源 `ocr`，与文字层冲突进入待核对；重新识别保留人工确认值。
+- API 超时 / 不可用 / 鉴权失败 / 输出截断 / 无文本 → 发票进入「识别失败」，可重试或手工录入。
+- 默认关闭；启用时需显式配置 `OCR_ENABLED=true` 与 `OCR_API_KEY`，上传的 PDF 会发送到配置的 API 地址。
+- 不再部署本地 OCR 服务、语言包或 OCR 容器；单个应用容器即可运行。
 
 ## 快速开始
 
@@ -98,19 +98,20 @@ npm start               # http://127.0.0.1:8080
 `INVOICE_STORAGE_DIR=./data/dev/files` 与 `APP_PORT=18080`，避免与验收实例共用数据库。管理员密码和数据库连接串
 只写入本地 `.env` 或环境变量（`.env` 已被 `.gitignore` 忽略），不要提交到版本库。
 
-### 可选：启用本地 OCR
+### 可选：启用扫描件 OCR（DeepSeek OCR API）
 
-```bash
-cd ocr-service
-npm install --ignore-scripts
-npm run fetch-lang      # 下载 chi_sim 语言数据（约 20MB）
-cd ..
-# 主应用 .env：OCR_ENABLED=true、OCR_SERVICE_URL=http://127.0.0.1:8001
-node ocr-service/server.mjs
+在 `.env` 中配置：
+
+```ini
+OCR_ENABLED=true
+OCR_API_URL=https://api.deepseek.com/v1/tools/ocr
+OCR_API_KEY=你的 DeepSeek API Key
+# 可选：text_recognition（默认）/ rich_layout_recognition
+OCR_PURPOSE=text_recognition
+OCR_TIMEOUT_MS=180000
 ```
 
-Docker 用户可直接 `docker compose --profile ocr up -d --build`，并在 `.env` 设置
-`OCR_ENABLED=true`、`OCR_SERVICE_URL=http://ocr:8001`。
+不需要单独启动 OCR 服务或容器；主应用容器会直接调用外部 API。关闭 OCR 时，扫描件进入「识别失败」，可手工录入。
 
 ## 界面
 
@@ -126,7 +127,7 @@ Docker 用户可直接 `docker compose --profile ocr up -d --build`，并在 `.e
 
 ```bash
 npm run typecheck        # TypeScript 类型检查
-npm run test:isolated    # 全部测试文件：独立进程 + 串行（Linux/容器推荐，86 项）
+npm run test:isolated    # 全部测试文件：独立进程 + 串行（Linux/容器推荐，82 项）
 npm test                 # 同进程模式（历史入口；Linux 容器内可能停顿）
 npm run test:e2e         # SQLite 全链路验收（78 项，临时数据目录）
 npm run verify-backup    # SQLite 备份 → 恢复 → 校验记录与原件
@@ -196,7 +197,8 @@ docker compose -f docker-compose.postgres.yml up -d postgres
 | `AUTH_MODE` | `local` | `local` 或 `oidc` |
 | `LOCAL_LOGIN_ENABLED` | 随 `AUTH_MODE` | OIDC 模式下是否保留本地登录 |
 | `OIDC_ISSUER` / `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | — | OIDC 客户端配置 |
-| `OCR_ENABLED` / `OCR_SERVICE_URL` | `false` / — | 本地 OCR 开关与地址 |
+| `OCR_ENABLED` / `OCR_API_URL` / `OCR_API_KEY` | `false` / DeepSeek OCR 接口 / — | OCR 开关、接口与密钥 |
+| `OCR_PURPOSE` / `OCR_TIMEOUT_MS` | `text_recognition` / `180000` | OCR 用途与超时 |
 | `MAX_UPLOAD_MB` / `MAX_UPLOAD_FILES` / `MAX_PDF_PAGES` | 10 / 20 / 5 | 上传限制 |
 
 ## 数据与备份
@@ -217,12 +219,11 @@ src/
   auth/                scrypt 密码、会话、Cookie、OIDC
   domain/              金额、票号、查重、发票、项目、报销、汇总
   pdf/                 文字层提取、票面字段解析、识别队列（含 OCR 回退）
-  ocr/                 本地 OCR 服务客户端
+  ocr/                 DeepSeek OCR API 客户端与版面 token 解析
   http/                路由、鉴权中间件、错误处理
 public/                中文 SPA（原生 ESM，无构建步骤）
 migrations/sqlite/     SQLite 迁移（保留历史）
 migrations/postgres/   PostgreSQL 迁移
-ocr-service/           独立部署的本地 OCR 服务（Node + tesseract.js）
 samples/               合成票据（含扫描件）与清单
 scripts/               e2e、备份恢复、PG 迁移、样本生成
 tests/                 单元、接口、PostgreSQL、OIDC、OCR 测试
@@ -240,8 +241,9 @@ docs/                  部署、数据模型、验收报告、复用说明
 
 ## 已知限制
 
-- OCR 服务通过解码 PDF 内嵌图像工作，适用于常见扫描 PDF（JPEG / Flate 灰度和 RGB）；不支持整页矢量渲染与 CCITT/JBIG2 编码，遇到时会提示「未提取到可用图像」并转入手工录入。
+- 扫描件 OCR 依赖 DeepSeek OCR API；未启用、API 不可用或余额不足时，扫描件进入「识别失败」，可手工录入。
 - OCR 对明细行表格的列切分能力有限：核心字段（票号、日期、金额、购销方）可靠，明细行以人工核对为准。
+- 启用 OCR 后，上传的 PDF 会发送到配置的 API 地址；请按部署合规要求开启。
 - 单实例部署；SQLite 模式不支持多副本同时写入。
 - 票面解析按常见版式启发式提取，复杂版式可能需要人工修正。
 - 报销批次 v1 只支持整批一次性登记，不支持分次到账或审批流；Excel 模板、合并打印 PDF、原件 ZIP、审批通知尚未实现；视觉模型未接入。

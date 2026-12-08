@@ -84,7 +84,7 @@ function mergeParsed(
     if (isEmptyValue(textValue) && !isEmptyValue(ocrValue)) {
       target[key] = ocrValue;
       fieldSources[key] = 'ocr';
-      merged.warnings.push(`${fieldLabel(key)} 由本地 OCR 补充`);
+      merged.warnings.push(`${fieldLabel(key)} 由 DeepSeek OCR 补充`);
     } else if (!isEmptyValue(textValue) && !isEmptyValue(ocrValue) && String(textValue) !== String(ocrValue)) {
       merged.conflicts[key] = [...new Set([...(merged.conflicts[key] ?? []), String(textValue), String(ocrValue)])];
     }
@@ -104,7 +104,7 @@ interface QueueItem {
 
 /**
  * 进程内识别队列：上传后异步识别，重试幂等（重复执行只会重算同一张发票）。
- * 只读取 PDF 文字层；扫描件在第二阶段接入本地 OCR。
+ * 只读取 PDF 文字层；扫描件通过 DeepSeek OCR API 补缺。
  */
 export class RecognitionQueue {
   #db: Database;
@@ -214,7 +214,7 @@ export class RecognitionQueue {
               : new OcrServiceError('ocr_failed', error instanceof Error ? error.message : String(error));
           logger.warn('ocr failed', { invoiceId: item.invoiceId, code: ocrError.code, message: ocrError.message });
           if (textParsed) {
-            textParsed.warnings.push(`本地 OCR 不可用（${ocrError.code}），仅使用 PDF 文字层结果`);
+            textParsed.warnings.push(`DeepSeek OCR 不可用（${ocrError.code}），仅使用 PDF 文字层结果`);
           }
         }
       }
@@ -222,8 +222,8 @@ export class RecognitionQueue {
       if (!parsed) {
         const code = ocrError?.code ?? 'no_text_layer';
         const message = ocrError
-          ? `未检测到可用的 PDF 文字层，且本地 OCR 失败：${ocrError.message}。可重试或手工录入。`
-          : '未检测到 PDF 文字层（可能是扫描件）。请启用本地 OCR（OCR_ENABLED=true）或手工录入。';
+          ? `未检测到可用的 PDF 文字层，且 DeepSeek OCR 失败：${ocrError.message}。可重试或手工录入。`
+          : '未检测到 PDF 文字层（可能是扫描件）。请启用 DeepSeek OCR（OCR_ENABLED=true）或手工录入。';
         await markRecognitionFailure(this.#db, item.workspaceId, item.invoiceId, {
           code,
           message,
