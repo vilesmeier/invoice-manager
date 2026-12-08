@@ -72,16 +72,20 @@ jobs:
           git config "lfs.${target_url}/info/lfs.locksverify" false
 
           export GIT_AUTH_USER="$SOURCE_USER" GIT_AUTH_TOKEN="$SOURCE_TOKEN"
+          echo 'Fetching Git branches and tags from Gitea'
           git -c credential.helper= fetch --no-tags origin \
             '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'
           if ! git show-ref --heads --quiet; then
             echo 'The source has no branches. Refusing to prune the GitHub mirror.' >&2
             exit 1
           fi
+          echo 'Fetching Git LFS objects from Gitea'
           git -c credential.helper= lfs fetch --all origin
 
           export GIT_AUTH_USER=x-access-token GIT_AUTH_TOKEN="$MIRROR_TOKEN"
+          echo 'Pushing Git LFS objects to GitHub'
           git -c credential.helper= lfs push --all github
           # Only mirror branches and tags. GitHub-only branches and tags are pruned.
-          git -c credential.helper= push --atomic --force --prune github \
+          echo 'Pushing Git branches and tags to GitHub over HTTP/1.1'
+          git -c credential.helper= -c http.version=HTTP/1.1 push --atomic --force --prune github \
             'refs/heads/*:refs/heads/*' 'refs/tags/*:refs/tags/*'
