@@ -1,0 +1,87 @@
+name: Mirror to GitHub
+
+on:
+  push:
+  create:
+  delete:
+  workflow_dispatch:
+
+concurrency:
+  group: mirror-to-github
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  mirror:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Mirror branches, tags, and LFS objects
+        shell: bash
+        env:
+          SOURCE_SERVER: ${{ gitea.server_url }}
+          SOURCE_REPO: ${{ gitea.repository }}
+          SOURCE_USER: ${{ gitea.repository_owner }}
+          SOURCE_TOKEN: ${{ secrets.GITEA_TOKEN }}
+          MIRROR_REPO: ${{ vars.MIRROR_REPO }}
+          MIRROR_TOKEN: ${{ secrets.MIRROR_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${SOURCE_SERVER:?Gitea server URL is required}"
+          : "${SOURCE_REPO:?Gitea repository is required}"
+          : "${SOURCE_USER:?Gitea repository owner is required}"
+          : "${SOURCE_TOKEN:?Gitea job token is required}"
+          : "${MIRROR_REPO:?Set the MIRROR_REPO Actions variable}"
+          : "${MIRROR_TOKEN:?Set the MIRROR_TOKEN Actions secret}"
+
+          if [[ ! "$MIRROR_REPO" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ || "$MIRROR_REPO" == *.git ]]; then
+            echo 'MIRROR_REPO must be owner/repo, without a URL or .git suffix.' >&2
+            exit 1
+          fi
+          if ! git lfs version >/dev/null; then
+            echo 'Install Git LFS on the runner before running this workflow.' >&2
+            exit 1
+          fi
+
+          source_url="${SOURCE_SERVER%/}/${SOURCE_REPO}.git"
+          target_url="https://github.com/${MIRROR_REPO}.git"
+          umask 077
+          workdir="$(mktemp -d)"
+          trap 'rm -rf -- "$workdir"' EXIT
+
+          cat > "$workdir/askpass.sh" <<'ASKPASS'
+          #!/bin/sh
+          case "$1" in
+            *Username*) printf '%s\n' "$GIT_AUTH_USER" ;;
+            *Password*) printf '%s\n' "$GIT_AUTH_TOKEN" ;;
+            *) exit 1 ;;
+          esac
+          ASKPASS
+          chmod 700 "$workdir/askpass.sh"
+          export GIT_ASKPASS="$workdir/askpass.sh" GIT_TERMINAL_PROMPT=0 LC_ALL=C
+
+          git init --bare --quiet "$workdir/repo.git"
+          cd "$workdir/repo.git"
+          git remote add origin "$source_url"
+          git remote add github "$target_url"
+          git config remote.origin.lfsurl "$source_url/info/lfs"
+          git config remote.github.lfsurl "$target_url/info/lfs"
+          git config remote.github.lfspushurl "$target_url/info/lfs"
+          git config "lfs.${target_url}/info/lfs.locksverify" false
+
+          export GIT_AUTH_USER="$SOURCE_USER" GIT_AUTH_TOKEN="$SOURCE_TOKEN"
+          git -c credential.helper= fetch --no-tags origin \
+            '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'
+          if ! git show-ref --heads --quiet; then
+            echo 'The source has no branches. Refusing to prune the GitHub mirror.' >&2
+            exit 1
+          fi
+          git -c credential.helper= lfs fetch --all origin
+
+          export GIT_AUTH_USER=x-access-token GIT_AUTH_TOKEN="$MIRROR_TOKEN"
+          git -c credential.helper= lfs push --all github
+          # Only mirror branches and tags. GitHub-only branches and tags are pruned.
+          git -c credential.helper= push --atomic --force --prune github \
+            'refs/heads/*:refs/heads/*' 'refs/tags/*:refs/tags/*'
