@@ -192,7 +192,10 @@ export async function renderBatchDetail(view, ctx, batchId) {
         ${draft ? '<button class="btn btn-primary" id="register-batch">登记报销</button>' : ''}
         ${
           !draft
-            ? `<a class="btn btn-primary" href="${batches.csvUrl(batch.id)}">下载批次 CSV</a>`
+            ? `<a class="btn btn-primary" href="${batches.exportUrl(batch.id)}" download>下载财务交付包</a>
+               <a class="btn" href="${batches.xlsxUrl(batch.id)}" download>XLSX</a>
+               <a class="btn" href="${batches.originalsUrl(batch.id)}" download>原件 ZIP</a>
+               <a class="btn" href="${batches.csvUrl(batch.id)}" download>CSV</a>`
             : ''
         }
         <a class="btn" href="#/projects/${esc(batch.projectId)}">返回项目</a>
