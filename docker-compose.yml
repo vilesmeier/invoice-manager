@@ -1,0 +1,43 @@
+services:
+  invoice-ledger:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: invoice-ledger:0.1.0
+    container_name: invoice-ledger
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # 容器内必须监听 0.0.0.0 才能被端口映射访问；
+      # 宿主机侧仍然只发布到 127.0.0.1（见 ports）。
+      APP_HOST: 0.0.0.0
+      APP_PORT: "8080"
+      TZ: Asia/Shanghai
+      # 数据库与原件分开挂载，便于配套备份
+      DATA_DIR: /data
+      SQLITE_PATH: /data/invoice.db
+      INVOICE_STORAGE_DIR: /files
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - invoice-db:/data
+      - invoice-files:/files
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  invoice-db:
+    name: invoice-ledger-db
+  invoice-files:
+    name: invoice-ledger-files

@@ -1,0 +1,6 @@
+# 统一换行，避免 Docker/Linux 端执行脚本出现 CRLF 问题
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.pdf binary

@@ -1,0 +1,14 @@
+node_modules
+npm-debug.log
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+data
+tmp
+backups
+screenshots
+docs
+tests
+*.md

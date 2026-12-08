@@ -1,0 +1,184 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { isAbsolute, resolve } from 'node:path';
+
+/**
+ * 极简 .env 读取：不覆盖已存在的环境变量。
+ * 生产环境建议由 Docker Compose 直接注入环境变量。
+ */
+export function loadDotEnv(file = resolve(process.cwd(), '.env')): void {
+  if (!existsSync(file)) return;
+  const text = readFileSync(file, 'utf8');
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    const key = line.slice(0, eq).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+    let value = line.slice(eq + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    if (process.env[key] === undefined) process.env[key] = value;
+  }
+}
+
+function str(name: string, fallback: string): string {
+  const value = process.env[name];
+  return value === undefined || value === '' ? fallback : value;
+}
+
+function int(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed)) {
+    throw new Error(`环境变量 ${name} 必须是整数，当前值：${raw}`);
+  }
+  return parsed;
+}
+
+function bool(name: string, fallback: boolean): boolean {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const normalized = raw.trim().toLowerCase();
+  if (['1', 'true', 'yes', 'on'].includes(normalized)) return true;
+  if (['0', 'false', 'no', 'off'].includes(normalized)) return false;
+  throw new Error(`环境变量 ${name} 必须是布尔值（true/false），当前值：${raw}`);
+}
+
+function resolvedPath(name: string, fallback: string): string {
+  const value = str(name, fallback);
+  return isAbsolute(value) ? value : resolve(process.cwd(), value);
+}
+
+export type AuthMode = 'local' | 'oidc';
+
+export interface AppConfig {
+  readonly env: string;
+  readonly host: string;
+  readonly port: number;
+  readonly publicDir: string;
+  readonly dataDir: string;
+  readonly storageDir: string;
+  readonly db: {
+    readonly driver: 'sqlite';
+    readonly sqlitePath: string;
+  };
+  readonly auth: {
+    readonly mode: AuthMode;
+    readonly sessionCookieName: string;
+    readonly sessionDays: number;
+    readonly secureCookie: boolean;
+    readonly oidc: {
+      readonly issuer: string;
+      readonly clientId: string;
+      readonly clientSecret: string;
+      readonly redirectUri: string;
+    };
+  };
+  readonly upload: {
+    readonly maxFileBytes: number;
+    readonly maxFiles: number;
+    readonly maxPages: number;
+  };
+  readonly recognition: {
+    readonly concurrency: number;
+    readonly minTextChars: number;
+  };
+  readonly seed: {
+    readonly adminEmail: string;
+    readonly adminPassword: string;
+    readonly adminName: string;
+    readonly workspaceName: string;
+  };
+  readonly ocr: {
+    readonly enabled: boolean;
+    readonly serviceUrl: string;
+    readonly timeoutMs: number;
+  };
+  readonly vision: {
+    readonly enabled: boolean;
+    readonly baseUrl: string;
+    readonly model: string;
+    readonly apiKey: string;
+  };
+}
+
+export function loadConfig(): AppConfig {
+  loadDotEnv();
+
+  const driver = str('DATABASE_DRIVER', 'sqlite').toLowerCase();
+  if (driver !== 'sqlite') {
+    throw new Error(
+      `DATABASE_DRIVER=${driver} 暂未启用：第一阶段仅支持 sqlite，PostgreSQL 将在第二阶段接入。`,
+    );
+  }
+
+  const authMode = str('AUTH_MODE', 'local').toLowerCase();
+  if (authMode !== 'local' && authMode !== 'oidc') {
+    throw new Error(`AUTH_MODE 只能是 local 或 oidc，当前值：${authMode}`);
+  }
+  if (authMode === 'oidc') {
+    const issuer = str('OIDC_ISSUER', '');
+    const clientId = str('OIDC_CLIENT_ID', '');
+    if (!issuer || !clientId) {
+      throw new Error('AUTH_MODE=oidc 时必须配置 OIDC_ISSUER 与 OIDC_CLIENT_ID');
+    }
+  }
+
+  const dataDir = resolvedPath('DATA_DIR', './data');
+  const storageDir = resolvedPath('INVOICE_STORAGE_DIR', resolve(dataDir, 'files'));
+  const sqlitePath = resolvedPath('SQLITE_PATH', resolve(dataDir, 'invoice.db'));
+
+  return {
+    env: str('NODE_ENV', 'development'),
+    host: str('APP_HOST', '127.0.0.1'),
+    port: int('APP_PORT', 8080),
+    publicDir: resolvedPath('PUBLIC_DIR', './public'),
+    dataDir,
+    storageDir,
+    db: { driver: 'sqlite', sqlitePath },
+    auth: {
+      mode: authMode,
+      sessionCookieName: str('SESSION_COOKIE_NAME', 'invoice_sid'),
+      sessionDays: int('SESSION_DAYS', 14),
+      secureCookie: bool('COOKIE_SECURE', false),
+      oidc: {
+        issuer: str('OIDC_ISSUER', ''),
+        clientId: str('OIDC_CLIENT_ID', ''),
+        clientSecret: str('OIDC_CLIENT_SECRET', ''),
+        redirectUri: str('OIDC_REDIRECT_URI', ''),
+      },
+    },
+    upload: {
+      maxFileBytes: int('MAX_UPLOAD_MB', 10) * 1024 * 1024,
+      maxFiles: int('MAX_UPLOAD_FILES', 20),
+      maxPages: int('MAX_PDF_PAGES', 5),
+    },
+    recognition: {
+      concurrency: Math.max(1, int('RECOGNITION_CONCURRENCY', 2)),
+      minTextChars: int('RECOGNITION_MIN_TEXT_CHARS', 30),
+    },
+    seed: {
+      adminEmail: str('ADMIN_EMAIL', 'admin@example.com').toLowerCase(),
+      adminPassword: str('ADMIN_PASSWORD', 'change-me-now'),
+      adminName: str('ADMIN_NAME', '管理员'),
+      workspaceName: str('WORKSPACE_NAME', '默认工作空间'),
+    },
+    ocr: {
+      enabled: bool('OCR_ENABLED', false),
+      serviceUrl: str('OCR_SERVICE_URL', ''),
+      timeoutMs: int('OCR_TIMEOUT_MS', 60000),
+    },
+    vision: {
+      enabled: bool('VISION_ENABLED', false),
+      baseUrl: str('VISION_BASE_URL', ''),
+      model: str('VISION_MODEL', ''),
+      apiKey: str('VISION_API_KEY', ''),
+    },
+  };
+}

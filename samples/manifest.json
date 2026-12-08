@@ -1,0 +1,108 @@
+{
+  "generatedBy": "scripts/make-samples.mjs",
+  "note": "合成票据仅用于演示与测试，非真实发票；内嵌 Noto Sans SC 子集（SIL OFL 1.1）。",
+  "files": [
+    {
+      "file": "digital-normal-catering.pdf",
+      "sha256": "59e631042e0cad410bb11439b01154c9c612a5db0dbf8dc3700d55a8b89cc8e8",
+      "size": 22298,
+      "kind": "数电普票",
+      "invoiceType": "digital_normal",
+      "invoiceNumber": "25312000000012345678",
+      "issueDate": "2025-03-18",
+      "totalYuan": "106.00",
+      "sellerName": "上海青柚餐饮管理有限公司",
+      "hasTextLayer": true
+    },
+    {
+      "file": "digital-normal-catering-reissued.pdf",
+      "sha256": "227116637ca2de7e37bd4e717f105dda05d99800b4e1d95b964a41663ab117fc",
+      "size": 22963,
+      "kind": "数电普票（同号重开）",
+      "invoiceType": "digital_normal",
+      "invoiceNumber": "25312000000012345678",
+      "issueDate": "2025-03-18",
+      "totalYuan": "106.00",
+      "sellerName": "上海青柚餐饮管理有限公司",
+      "hasTextLayer": true
+    },
+    {
+      "file": "digital-normal-catering-reissued2.pdf",
+      "sha256": "847e5d362e497281f66e44a9ba6e078e4c23afda951a551d475fb2b148db53ef",
+      "size": 23432,
+      "kind": "数电普票（同号第三份）",
+      "invoiceType": "digital_normal",
+      "invoiceNumber": "25312000000012345678",
+      "issueDate": "2025-03-18",
+      "totalYuan": "106.00",
+      "sellerName": "上海青柚餐饮管理有限公司",
+      "hasTextLayer": true
+    },
+    {
+      "file": "duplicate-race-a.pdf",
+      "sha256": "c65135ac62106ae0cf6d9a321be19e4967274343310be60d4656512de465d0d9",
+      "size": 21958,
+      "kind": "数电普票（并发查重 A）",
+      "invoiceType": "digital_normal",
+      "invoiceNumber": "25312000000077778888",
+      "issueDate": "2025-04-02",
+      "totalYuan": "106.00",
+      "sellerName": "北京同号测试服务中心",
+      "hasTextLayer": true
+    },
+    {
+      "file": "duplicate-race-b.pdf",
+      "sha256": "ae7d4d1654e8df868dd1dece2b747c186bc341d0a66c721c8969f3d059760cc5",
+      "size": 21959,
+      "kind": "数电普票（并发查重 B）",
+      "invoiceType": "digital_normal",
+      "invoiceNumber": "25312000000077778888",
+      "issueDate": "2025-04-02",
+      "totalYuan": "106.00",
+      "sellerName": "北京同号测试服务中心",
+      "hasTextLayer": true
+    },
+    {
+      "file": "vat-electronic-normal-hotel.pdf",
+      "sha256": "7d35384641cec20b3898439222cd3d506bebc5db43abf744423fcb683dbc8442",
+      "size": 21596,
+      "kind": "增值税电子普通发票",
+      "invoiceType": "vat_electronic_normal",
+      "invoiceCode": "044001900111",
+      "invoiceNumber": "12345678",
+      "issueDate": "2025-02-10",
+      "totalYuan": "318.00",
+      "sellerName": "杭州西子酒店有限公司",
+      "hasTextLayer": true
+    },
+    {
+      "file": "digital-special-red.pdf",
+      "sha256": "04f88be083b1d594a8468e71f5092ef246c1a3681183300769ed4bee21250efa",
+      "size": 21608,
+      "kind": "红字数电专票",
+      "invoiceType": "digital_special",
+      "invoiceNumber": "25312000000099998888",
+      "issueDate": "2025-03-20",
+      "totalYuan": "-113.00",
+      "sellerName": "上海青柚餐饮管理有限公司",
+      "isRed": true,
+      "hasTextLayer": true
+    },
+    {
+      "file": "scanned-no-text.pdf",
+      "sha256": "95ef4a4711ee679ee05078ebecfd0ac5ec2fcab3d04915464421de5abd7c0e06",
+      "size": 1526,
+      "kind": "扫描件（无文字层）",
+      "hasTextLayer": false
+    },
+    {
+      "file": "digital-normal-catering-copy.pdf",
+      "sha256": "59e631042e0cad410bb11439b01154c9c612a5db0dbf8dc3700d55a8b89cc8e8",
+      "size": 22298,
+      "kind": "数电普票（相同文件改名）",
+      "invoiceNumber": "25312000000012345678",
+      "hasTextLayer": true,
+      "identicalTo": "digital-normal-catering.pdf"
+    }
+  ]
+}
