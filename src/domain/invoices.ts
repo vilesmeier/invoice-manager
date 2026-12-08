@@ -92,7 +92,7 @@ export interface InvoiceRow {
   updated_at: string;
 }
 
-interface InvoiceJoinedRow extends InvoiceRow {
+export interface InvoiceJoinedRow extends InvoiceRow {
   project_name: string | null;
   original_name: string | null;
   size_bytes: number | null;
@@ -306,6 +306,11 @@ function toDto(row: InvoiceJoinedRow): InvoiceDto {
   };
 }
 
+/** 供报销批次等只读场景复用发票 DTO 映射。 */
+export function invoiceRowToDto(row: InvoiceJoinedRow): InvoiceDto {
+  return toDto(row);
+}
+
 export async function recordEvent(
   db: Database,
   input: {
@@ -424,6 +429,20 @@ export async function getInvoiceRow(
     [workspaceId, invoiceId],
   );
   return row ?? null;
+}
+
+export async function getInvoiceRowsByIds(
+  db: Database,
+  workspaceId: string,
+  invoiceIds: string[],
+): Promise<InvoiceJoinedRow[]> {
+  const ids = [...new Set(invoiceIds.filter(Boolean))];
+  if (!ids.length) return [];
+  const placeholders = ids.map(() => '?').join(',');
+  return db.all<InvoiceJoinedRow>(
+    `${INVOICE_SELECT} WHERE i.workspace_id = ? AND i.id IN (${placeholders})`,
+    [workspaceId, ...ids],
+  );
 }
 
 export async function getInvoiceDetail(
@@ -872,6 +891,15 @@ export async function assignProject(
         [workspaceId, invoiceId],
       );
       if (!row) continue;
+      if (projectId !== row.project_id) {
+        const batch = await tx.get<{ status: string }>(
+          `SELECT b.status FROM reimbursement_batch_invoices bi
+             JOIN reimbursement_batches b ON b.id = bi.batch_id
+            WHERE bi.workspace_id = ? AND bi.invoice_id = ? LIMIT 1`,
+          [workspaceId, invoiceId],
+        );
+        if (batch) throw conflict('发票已加入报销批次，不能变更项目');
+      }
       await tx.run('UPDATE invoices SET project_id = ?, updated_at = ? WHERE workspace_id = ? AND id = ?', [
         projectId,
         nowIso(),
@@ -903,6 +931,16 @@ export async function updateReimbursement(
   if (!current) throw notFound('发票不存在');
   if (current.recognition_status !== 'confirmed') {
     throw badRequest('发票确认后才能登记报销');
+  }
+  const draftBatch = await db.get<{ id: string }>(
+    `SELECT b.id FROM reimbursement_batch_invoices bi
+       JOIN reimbursement_batches b ON b.id = bi.batch_id
+      WHERE bi.workspace_id = ? AND bi.invoice_id = ? AND b.status = 'draft'
+      LIMIT 1`,
+    [workspaceId, invoiceId],
+  );
+  if (draftBatch) {
+    throw conflict('发票在报销草稿批次中，请先在批次中登记或移除');
   }
   if (input.status !== undefined && !isReimbursementStatus(input.status)) {
     throw badRequest('报销状态不合法');
@@ -983,6 +1021,19 @@ export async function deleteInvoice(
   workspaceId: string,
   invoiceId: string,
 ): Promise<{ storagePath: string | null }> {
+  const batch = await db.get<{ status: string }>(
+    `SELECT b.status FROM reimbursement_batch_invoices bi
+       JOIN reimbursement_batches b ON b.id = bi.batch_id
+      WHERE bi.workspace_id = ? AND bi.invoice_id = ? LIMIT 1`,
+    [workspaceId, invoiceId],
+  );
+  if (batch) {
+    throw conflict(
+      batch.status === 'draft'
+        ? '发票在报销草稿批次中，请先从批次移除后再删除'
+        : '发票已登记报销批次，不能删除',
+    );
+  }
   const row = await db.get<{ storage_path: string }>(
     'SELECT storage_path FROM invoice_files WHERE workspace_id = ? AND invoice_id = ?',
     [workspaceId, invoiceId],

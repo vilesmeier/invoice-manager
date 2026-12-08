@@ -4,6 +4,7 @@ import { renderLogin } from './views/login.js';
 import { renderInbox } from './views/inbox.js';
 import { renderDetail } from './views/detail.js';
 import { renderProjects } from './views/projects.js';
+import { renderBatchDetail } from './views/batch.js';
 import { renderMembers } from './views/members.js';
 import { renderSettings } from './views/settings.js';
 import { renderAssistant } from './views/assistant.js';
@@ -72,6 +73,11 @@ async function route() {
     if (segments[0] === 'invoices' && segments[1]) {
       setActiveNav('inbox');
       await renderDetail(view, ctx, segments[1]);
+      return;
+    }
+    if (segments[0] === 'batches' && segments[1]) {
+      setActiveNav('projects');
+      await renderBatchDetail(view, ctx, segments[1]);
       return;
     }
     if (segments[0] === 'projects' && segments[1]) {

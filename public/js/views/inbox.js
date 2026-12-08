@@ -1,4 +1,4 @@
-﻿import { invoices, projects, system } from '../api.js';
+﻿import { batches, invoices, projects, system } from '../api.js';
 import { badge, debounce, esc, fmtMoney, moneyText, toast } from '../util.js';
 
 const RECOGNITION_OPTIONS = [
@@ -77,6 +77,8 @@ export async function renderInbox(view, ctx, options = {}) {
 
     <div class="cards" id="metrics"></div>
 
+    ${projectMode ? '<div class="panel" id="batches-panel"></div>' : ''}
+
     ${
       projectMode
         ? ''
@@ -145,6 +147,7 @@ export async function renderInbox(view, ctx, options = {}) {
         </select>
         <button class="btn btn-sm btn-primary" id="bulk-assign">归入项目</button>
         <button class="btn btn-sm" id="bulk-clear-project">移出项目</button>
+        ${projectMode ? '<button class="btn btn-sm btn-primary" id="bulk-batch">创建报销批次</button>' : ''}
         <span class="spacer"></span>
         <button class="btn btn-sm btn-ghost" id="bulk-cancel">取消选择</button>
       </div>
@@ -207,6 +210,38 @@ export async function renderInbox(view, ctx, options = {}) {
           </div>`,
       )
       .join('');
+  }
+
+  function renderBatchPanel(items) {
+    const panel = $('#batches-panel');
+    if (!panel) return;
+    const rows = items
+      .map((batch) => {
+        const amount =
+          batch.status === 'draft' ? batch.summary.plannedTotalCents : batch.summary.registeredCents;
+        const date = batch.reimbursementDate ?? batch.registeredAt?.slice(0, 10) ?? '';
+        return `<a class="batch-list-item" href="#/batches/${esc(batch.id)}">
+          <div>
+            <div class="batch-list-name">${esc(batch.name)} ${badge(batch.status, batch.statusLabel)}</div>
+            <div class="small muted">${batch.summary.invoiceCount} 张 · ${batch.status === 'draft' ? '计划' : '已登记'} ${moneyText(amount)}${date ? ` · ${esc(date)}` : ''}</div>
+          </div>
+          <span class="batch-list-amount">${moneyText(amount)}</span>
+        </a>`;
+      })
+      .join('');
+    panel.innerHTML = `
+      <div class="panel-head">
+        <h2>报销批次</h2>
+        <span class="spacer"></span>
+        <span class="small muted">勾选下方已确认、未报销发票后创建</span>
+      </div>
+      <div class="panel-body">
+        ${
+          items.length
+            ? `<div class="batch-list">${rows}</div>`
+            : `<div class="empty"><h3>还没有报销批次</h3><p>在下方勾选同一项目的已确认、未报销发票，然后点「创建报销批次」。</p></div>`
+        }
+      </div>`;
   }
 
   function renderRows(payload) {
@@ -294,6 +329,10 @@ export async function renderInbox(view, ctx, options = {}) {
     if (projectMode) {
       const detail = await projects.detail(lockedProjectId);
       renderMetrics(detail.summary);
+      const batchPayload = await batches
+        .list({ projectId: lockedProjectId })
+        .catch(() => ({ items: [] }));
+      renderBatchPanel(batchPayload.items);
     } else {
       renderMetrics(await system.summary());
     }
@@ -410,6 +449,30 @@ export async function renderInbox(view, ctx, options = {}) {
       toast(error.message, 'error');
     }
   });
+
+  const bulkBatchButton = $('#bulk-batch');
+  if (bulkBatchButton) {
+    bulkBatchButton.addEventListener('click', async () => {
+      if (!state.selected.size) return toast('请先勾选已确认、未报销发票', 'error');
+      try {
+        const batch = await batches.create({
+          projectId: lockedProjectId,
+          invoiceIds: [...state.selected],
+        });
+        toast('已创建报销草稿批次');
+        state.selected.clear();
+        location.hash = `#/batches/${batch.id}`;
+      } catch (error) {
+        const details = Array.isArray(error.details?.invoices)
+          ? error.details.invoices
+              .slice(0, 3)
+              .map((item) => `${item.invoiceNumber ?? item.invoiceId}：${item.reason}`)
+              .join('；')
+          : '';
+        toast(details ? `${error.message}：${details}` : error.message, 'error');
+      }
+    });
+  }
 
   const archiveButton = $('#archive-project');
   if (archiveButton) {

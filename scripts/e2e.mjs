@@ -383,7 +383,114 @@ async function main() {
     equal('另一空间列表为空', otherList.data.total, 0);
   }
 
-  console.log('\n【11】健康检查');
+  console.log('\n【11】报销批次：草稿、登记、CSV');
+  const projectCRes = await client.request('/api/projects', {
+    method: 'POST',
+    json: { name: '2025 年 5 月报销批次' },
+  });
+  check('创建批次测试项目', projectCRes.status === 201 && projectCRes.data?.id, projectCRes.data?.id ?? '');
+  const projectC = projectCRes.data;
+  const leadingUp = await uploadFiles(client, ['digital-normal-leading-zero.pdf']);
+  const leadingId = leadingUp.data.results[0].invoiceId;
+  await waitForInvoice(client, leadingId, (item) => item.recognitionStatus === 'needs_review');
+  await client.request(`/api/invoices/${leadingId}/confirm`, { method: 'POST', json: {} });
+  const reissuedUp = await uploadFiles(client, ['digital-normal-catering-reissued2.pdf']);
+  const reissuedId = reissuedUp.data.results[0].invoiceId;
+  await waitForInvoice(client, reissuedId, (item) => item.recognitionStatus === 'needs_review');
+  const reissuedNumber = '25312000000088889999';
+  const reissuedConfirm = await client.request(`/api/invoices/${reissuedId}/confirm`, {
+    method: 'POST',
+    json: { invoiceNumber: reissuedNumber },
+  });
+  check('同号重开票改为唯一票号后确认', reissuedConfirm.status === 200, `HTTP ${reissuedConfirm.status}`);
+  await client.request('/api/invoices/bulk/project', {
+    method: 'POST',
+    json: { invoiceIds: [leadingId, reissuedId], projectId: projectC.id },
+  });
+
+  const createdBatch = await client.request('/api/reimbursement-batches', {
+    method: 'POST',
+    json: { projectId: projectC.id, invoiceIds: [leadingId, reissuedId], name: '五月报销草稿' },
+  });
+  check(
+    '创建报销草稿批次',
+    createdBatch.status === 201 && createdBatch.data?.status === 'draft',
+    `HTTP ${createdBatch.status}`,
+  );
+  equal('草稿票数', createdBatch.data?.summary?.invoiceCount, 2);
+  equal('草稿默认金额合计', createdBatch.data?.summary?.plannedTotalCents, 21200);
+  const batchId = createdBatch.data.id;
+  const renamedBatch = await client.request(`/api/reimbursement-batches/${batchId}`, {
+    method: 'PATCH',
+    json: { name: '五月差旅报销' },
+  });
+  equal('草稿改名', renamedBatch.data?.name, '五月差旅报销');
+
+  const registeredBatch = await client.request(`/api/reimbursement-batches/${batchId}/register`, {
+    method: 'POST',
+    json: {
+      reimbursementDate: '2025-05-20',
+      items: [
+        { invoiceId: leadingId, amountCents: 10000 },
+        { invoiceId: reissuedId, amountCents: 10600 },
+      ],
+    },
+  });
+  check(
+    '批次登记成功',
+    registeredBatch.status === 200 && registeredBatch.data?.status === 'registered',
+    `HTTP ${registeredBatch.status}`,
+  );
+  equal('登记金额合计', registeredBatch.data?.summary?.registeredCents, 20600);
+  const duplicateBatchRegister = await client.request(`/api/reimbursement-batches/${batchId}/register`, {
+    method: 'POST',
+    json: { reimbursementDate: '2025-05-20' },
+  });
+  equal('重复登记被拒绝', duplicateBatchRegister.status, 409);
+  const lockedRename = await client.request(`/api/reimbursement-batches/${batchId}`, {
+    method: 'PATCH',
+    json: { name: '不应生效' },
+  });
+  equal('登记后批次锁定', lockedRename.status, 409);
+
+  const batchCsv = await client.request(`/api/reimbursement-batches/${batchId}/csv`);
+  check('批次 CSV 返回 200', batchCsv.status === 200, `HTTP ${batchCsv.status}`);
+  check(
+    '批次 CSV 带 BOM',
+    batchCsv.bytes[0] === 0xef && batchCsv.bytes[1] === 0xbb && batchCsv.bytes[2] === 0xbf,
+  );
+  const batchCsvLines = batchCsv.text.trim().split('\r\n');
+  equal('批次 CSV 行数（表头 + 2 张）', batchCsvLines.length, 3);
+  check(
+    '批次 CSV 含两张票号',
+    batchCsv.text.includes('00123456789012345678') && batchCsv.text.includes(reissuedNumber),
+  );
+
+  await client.request(`/api/invoices/${leadingId}/reimbursement`, {
+    method: 'POST',
+    json: { status: 'received', arrivedAmountCents: 10000, arrivalDate: '2025-05-28' },
+  });
+  const batchDetail = await client.request(`/api/reimbursement-batches/${batchId}`);
+  const projectCDetail = await client.request(`/api/projects/${projectC.id}`);
+  equal('批次待到账', batchDetail.data?.summary?.pendingArrivalCents, 10600);
+  equal('批次实际到账', batchDetail.data?.summary?.arrivedCents, 10000);
+  equal(
+    '批次汇总与项目汇总一致（已登记）',
+    batchDetail.data?.summary?.registeredCents,
+    projectCDetail.data?.summary?.registeredCents,
+  );
+  equal(
+    '批次汇总与项目汇总一致（待到账）',
+    batchDetail.data?.summary?.pendingArrivalCents,
+    projectCDetail.data?.summary?.pendingArrivalCents,
+  );
+  equal(
+    '批次汇总与项目汇总一致（已到账）',
+    batchDetail.data?.summary?.arrivedCents,
+    projectCDetail.data?.summary?.arrivedCents,
+  );
+
+  console.log('\n【12】健康检查');
   const health = await anonymous.request('/healthz');
   check('健康检查正常', health.status === 200 && health.data.status === 'ok', JSON.stringify(health.data.checks));
 
