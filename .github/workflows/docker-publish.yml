@@ -2,8 +2,8 @@
 #
 # 发布链路：
 #   Gitea 推 v* tag
-#     -> .gitea/workflows/mirror_push.yml 把 tag 推到 GitHub 镜像仓库
-#     -> 同一 workflow 在 GitHub 仓库创建 Release
+#     -> .gitea/workflows/mirror_push.yml 只镜像 git 分支/tag，不创建 Release
+#     -> 在 GitHub 仓库手动创建 Release
 #     -> 本工作流由 release: published 触发，构建并推送镜像
 #
 # 本工作流只在 GitHub 侧的镜像仓库执行（GITHUB_TOKEN 只能用于 GitHub）；
