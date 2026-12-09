@@ -1,30 +1,32 @@
 # 构建并发布主应用镜像到 GitHub Container Registry（GHCR）。
 #
-# 本仓库主仓在 Gitea，通过 .gitea/workflows/mirror_push.yml 镜像到 GitHub；
-# 本工作流只在 GitHub 侧的镜像仓库真正执行（GITHUB_TOKEN 只能用于 GitHub）：
-#   - Gitea Actions 默认也会扫描 .github/workflows，故用 job 级 if 让其跳过，
-#     避免每次推送都出现一条 ghcr.io 登录失败的红灯记录；
-#   - 镜像工作流的 MIRROR_TOKEN 必须具备更新 GitHub Workflow 文件的权限
-#     （classic PAT 的 workflow scope，或 fine-grained PAT 的
-#     "Workflows: Read and write"），否则镜像推送本文件时会被 GitHub 拒绝。
+# 发布链路：
+#   Gitea 推 v* tag
+#     -> .gitea/workflows/mirror_push.yml 把 tag 推到 GitHub 镜像仓库
+#     -> 同一 workflow 在 GitHub 仓库创建 Release
+#     -> 本工作流由 release: published 触发，构建并推送镜像
 #
-# 产物：
-#   ghcr.io/<owner>/<repo>:<branch|tag>       主应用
+# 本工作流只在 GitHub 侧的镜像仓库执行（GITHUB_TOKEN 只能用于 GitHub）；
+# Gitea Actions 默认也会扫描 .github/workflows，故用 job 级 if 让其跳过。
+# 注意：MIRROR_TOKEN 必须具备更新 GitHub Workflow 文件的权限
+# （classic PAT 的 workflow scope，或 fine-grained PAT 的
+# "Workflows: Read and write"），否则镜像推送本文件时会被 GitHub 拒绝。
+#
+# 产物（以 GitHub Release v0.3.0 为例）：
+#   ghcr.io/<owner>/<repo>:v0.3.0   与 GitHub Release tag 完全一致
+#   ghcr.io/<owner>/<repo>:latest  稳定版 Release 自动更新（预发布不加 latest）
 #   OCR 通过 DeepSeek OCR API 调用，不再单独发布 OCR 镜像。
 name: Build and publish Docker image
 
 on:
-  push:
-    branches: [master]
-    tags: ['v*']
-  # 支持在 GitHub 上手动重跑（首次合并后可用它验证发布链路）。
-  workflow_dispatch:
+  release:
+    types: [published]
 
 permissions:
   contents: read
   packages: write
 
-# 同一 ref 只保留一个发布任务；tag 发布不应被后续 push 取消。
+# 同一个 release tag 只保留一个发布任务。
 concurrency:
   group: docker-publish-${{ github.ref }}
   cancel-in-progress: false
@@ -33,11 +35,13 @@ jobs:
   publish:
     name: publish app
     # 仅在 GitHub 上执行；Gitea 的 github.server_url 是自建实例地址。
-    if: ${{ github.server_url == 'https://github.com' }}
+    # release 由 mirror workflow 只为 v* tag 创建，这里再兜底过滤一次。
+    if: ${{ github.server_url == 'https://github.com' && startsWith(github.event.release.tag_name, 'v') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
     steps:
+      # release 事件默认检出该 Release 对应的 tag。
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -50,16 +54,16 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # images 中的仓库名即使含大写（如 MaoChenbin），
-      # metadata-action 也会在生成 tag 时自动转成小写。
+      # 镜像 tag 直接取 GitHub Release 的 tag（如 v0.3.0）；
+      # 稳定版额外推送 latest，预发布只保留版本 tag。
       - uses: docker/metadata-action@v6
         id: meta
         with:
           images: ghcr.io/${{ github.repository }}
           flavor: latest=false
           tags: |
-            type=ref,event=branch
-            type=ref,event=tag
+            type=raw,value=${{ github.event.release.tag_name }}
+            type=raw,value=latest,enable=${{ github.event.release.prerelease == false }}
 
       - uses: docker/build-push-action@v7
         with:
