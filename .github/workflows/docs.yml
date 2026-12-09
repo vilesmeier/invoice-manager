@@ -1,0 +1,70 @@
+# 构建并发布 MkDocs 文档站到 GitHub Pages。
+#
+# 发布链路：
+#   Gitea 推 master
+#     -> .gitea/workflows/mirror_push.yml 把分支镜像到 GitHub
+#     -> 本工作流在 GitHub 上执行 strict 构建
+#     -> mkdocs gh-deploy 把站点推到 gh-pages 分支
+#     -> GitHub Pages（Source = Deploy from a branch / gh-pages / root）对外提供
+#
+# 首次启用时需要在 GitHub 仓库 Settings -> Pages 中选择 gh-pages 分支；
+# 使用自定义域名时，同时修改 mkdocs.yml 的 site_url 并在 Pages 中配置域名。
+#
+# Gitea Actions 也会扫描 .github/workflows，因此用 job 级 if 只在 GitHub 执行；
+# 镜像工作流推送本文件时，MIRROR_TOKEN 需要 workflow 权限（见 docker-publish.yml 注释）。
+name: Build and publish documentation
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - 'docs/**'
+      - 'mkdocs.yml'
+      - 'requirements-docs.txt'
+      - '.github/workflows/docs.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# 同一时间只保留一个文档发布任务，后一次推送覆盖前一次。
+concurrency:
+  group: docs-pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: build & deploy docs
+    # 仅在 GitHub 上执行；Gitea 的 github.server_url 是自建实例地址。
+    if: ${{ github.server_url == 'https://github.com' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # gh-deploy 会推送到 gh-pages，保留 checkout 注入的凭据即可。
+          persist-credentials: true
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-docs.txt
+
+      - name: Install documentation dependencies
+        run: pip install -r requirements-docs.txt
+
+      # strict：导航缺页、失效链接、缺失资源都会让构建失败，避免发布坏站点。
+      - name: Build documentation (strict)
+        run: mkdocs build --strict
+
+      - name: Configure Git credentials
+        run: |
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+
+      # 强制推送单次快照到 gh-pages，不保留历史（--force）。
+      - name: Deploy to GitHub Pages
+        run: mkdocs gh-deploy --force

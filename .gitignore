@@ -12,7 +12,10 @@ assets/fonts/*.ttf
 .DS_Store
 Thumbs.db
 
+# 文档站构建产物与本地虚拟环境
+site/
+.venv/
+
 # 根目录临时文件
 tmp-*.mjs
 tmp-*.pdf
-
