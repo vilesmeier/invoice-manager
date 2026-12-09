@@ -1,0 +1,164 @@
+# 构建并发布 MkDocs 文档站到 GitHub Pages。
+#
+# 运行位置：仅在 github.com 上执行。仓库由 Gitea 镜像到 GitHub，
+# Gitea 侧不运行 Pages 任务；Gitea 镜像流程本身保持独立。
+#
+# 触发：
+#   - PR 指向 master：只构建校验（mkdocs build --strict），不部署
+#   - push 到 master：docs/**、静态资源、mkdocs.yml、requirements-docs.txt、
+#     本工作流文件变更时构建；构建成功后部署
+#   - workflow_dispatch：手动运行；只有 master 上的运行会部署
+#
+# 首次启用：仓库 Settings -> Pages -> Build and deployment -> Source
+# 选择 “GitHub Actions”。站点地址以 deploy job 输出的 page_url 为准。
+name: Deploy MkDocs to GitHub Pages
+
+on:
+  pull_request:
+    branches:
+      - master
+  push:
+    branches:
+      - master
+    paths:
+      - 'docs/**'
+      - 'mkdocs.yml'
+      - 'requirements-docs.txt'
+      - '.github/workflows/mkdocs-pages.yml'
+  workflow_dispatch:
+
+# 默认最小权限；deploy job 单独授予 Pages 与 OIDC 权限。
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build documentation
+    # Gitea Actions 也会扫描 .github/workflows；Pages 构建只在 GitHub 执行。
+    if: ${{ github.server_url == 'https://github.com' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-docs.txt
+
+      - name: Install documentation dependencies
+        run: pip install -r requirements-docs.txt
+
+      - name: Build documentation (strict)
+        run: mkdocs build --strict
+
+      - name: Verify generated site
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f site/index.html
+          test -f site/search/search_index.json
+          test -f site/quickstart/index.html
+          test -f site/guide/reimbursement-batches/index.html
+          test -f site/guide/mcp/index.html
+          test -f site/assets/screenshots/02-inbox.png
+
+          # 站点必须能从项目子路径 /invoice-manager/ 访问。
+          site_url="$(sed -n 's/^site_url:[[:space:]]*//p' mkdocs.yml | head -n1)"
+          test -n "$site_url"
+          case "$site_url" in
+            */invoice-manager/) ;;
+            *)
+              echo "site_url 必须指向 /invoice-manager/ 子路径，当前：$site_url" >&2
+              exit 1
+              ;;
+          esac
+          grep -qF "<loc>${site_url}</loc>" site/sitemap.xml
+
+          # 不应发布的材料：真实发票、数据库、密钥、凭据文件、内部计划。
+          forbidden_files="$(find site -type f \
+            \( -name '*.pdf' -o -name '*.db' -o -name '*.sqlite' \
+               -o -name '.env' -o -name '.env.*' -o -name '*.env' \
+               -o -name '*.pem' -o -name '*.key' -o -name '*.p12' -o -name '*.pfx' \) \
+            -print -quit)"
+          if [ -n "$forbidden_files" ]; then
+            echo "发现不应发布的文件：$forbidden_files" >&2
+            exit 1
+          fi
+
+          forbidden_plans="$(find site -path '*/superpowers/*' -print -quit)"
+          if [ -n "$forbidden_plans" ]; then
+            echo "发现内部计划目录：$forbidden_plans" >&2
+            exit 1
+          fi
+
+          if grep -rIEl 'BEGIN (RSA|OPENSSH|EC|DSA) PRIVATE KEY' site >/dev/null; then
+            echo "生成目录中发现私钥内容" >&2
+            exit 1
+          fi
+
+          echo "site_url=${site_url}"
+          echo "published_files=$(find site -type f | wc -l)"
+          echo "html_pages=$(find site -name '*.html' | wc -l)"
+
+      - name: Upload Pages artifact
+        # PR 只构建校验；只有 master 上的 push/手动运行才需要部署产物。
+        if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' }}
+        uses: actions/upload-pages-artifact@v5
+        with:
+          # 仅上传 MkDocs 生成目录；不要上传整个仓库。
+          path: site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    # 只有 GitHub 上、master 的 push 或手动触发的运行才部署；PR 永远不部署。
+    if: >-
+      github.server_url == 'https://github.com' &&
+      github.ref == 'refs/heads/master' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+
+    # 正式部署串行执行：旧部署完成后新部署再运行，避免旧版本最后覆盖新版本。
+    concurrency:
+      group: github-pages-deploy
+      cancel-in-progress: false
+
+    steps:
+      - name: Configure Pages
+        id: pages
+        uses: actions/configure-pages@v6
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
+
+      - name: Show deployed URL
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+          BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          BASE_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          echo "page_url=${PAGE_URL}"
+          echo "base_path=${BASE_PATH:-/}"
+          echo "base_url=${BASE_URL:-$PAGE_URL}"
+          {
+            echo "### GitHub Pages 部署完成"
+            echo ""
+            echo "- page_url: ${PAGE_URL}"
+            echo "- base_path: ${BASE_PATH:-/}"
+          } >> "$GITHUB_STEP_SUMMARY"

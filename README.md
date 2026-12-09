@@ -1,12 +1,13 @@
-﻿# 票夹 · 发票管理与报销台账
+# 票夹 · 发票管理与报销台账
 
 面向个人与小团队的中文、自托管发票台账。优先支持中国数电发票与增值税电子发票 PDF，
 把「上传 → 识别 → 核对 → 归类 → 查重 → 报销 → 到账 → 汇总 → 导出」做成一条闭环。
 
-当前版本：**第三阶段（v0.3.0）**——在 PostgreSQL / OIDC / DeepSeek OCR API 之上，新增邮箱自动导入、只读 MCP Server 与内置台账助手；
+当前版本：**v0.4.1**——在 PostgreSQL / OIDC / DeepSeek OCR API 之上，新增邮箱自动导入、只读 MCP Server、
+内置台账助手，以及报销批次分次到账与财务交付包；
 SQLite 仍是默认模式，应用默认只监听 `127.0.0.1`。
 
-![台账](screenshots/02-inbox.png)
+![台账](docs/assets/screenshots/02-inbox.png)
 
 ## 已实现
 
@@ -119,101 +120,68 @@ OCR_TIMEOUT_MS=180000
 
 | 台账 | 核对（原件 + 字段） |
 | --- | --- |
-| ![台账](screenshots/02-inbox.png) | ![核对](screenshots/03-detail.png) |
+| ![台账](docs/assets/screenshots/02-inbox.png) | ![核对](docs/assets/screenshots/03-detail.png) |
 
 | OCR 扫描件核对 | 项目汇总 |
 | --- | --- |
-| ![OCR](screenshots/10-ocr-detail.png) | ![项目](screenshots/11-project-summary-phase2.png) |
+| ![OCR](docs/assets/screenshots/10-ocr-detail.png) | ![项目](docs/assets/screenshots/11-project-summary-phase2.png) |
+
+## 文档
+
+在线文档：<https://vilesmeier.github.io/invoice-manager/>（部署完成后以工作流输出的 `page_url` 为准）
+
+文档源在 [`docs/`](docs/) 目录，使用 MkDocs Material 构建。GitHub Actions 工作流
+[`mkdocs-pages.yml`](.github/workflows/mkdocs-pages.yml) 在 PR 指向 `master` 时运行
+`mkdocs build --strict`；推送到 `master` 后构建并部署到 GitHub Pages（不使用 `gh-pages` 分支）。
+
+### 首次启用 GitHub Pages
+
+1. 打开仓库 **Settings → Pages**；
+2. 在 **Build and deployment → Source** 选择 **GitHub Actions**；
+3. 推送 `master`，或到 **Actions → Deploy MkDocs to GitHub Pages → Run workflow** 手动运行；
+   只有 `master` 上的运行会部署；
+4. 在运行详情的 `build` / `deploy` job 查看日志，`deploy` 输出的 `page_url` 即站点地址。
+
+后续修改 `docs/**`、`mkdocs.yml`、`requirements-docs.txt` 或该工作流会自动构建部署。
+需要重新部署时，在 Actions 中重新运行该工作流即可。本地预览：
+
+```bash
+python -m venv .venv
+. .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements-docs.txt
+mkdocs serve                  # http://127.0.0.1:8000/invoice-manager/
+```
+
+配置见 [`mkdocs.yml`](mkdocs.yml)，依赖见 [`requirements-docs.txt`](requirements-docs.txt)。常用入口：
+
+- 新手：[快速开始](docs/quickstart.md) · [手动上传](docs/guide/upload.md)
+- 部署：[部署指南](docs/部署.md) · [GHCR 镜像](docs/deploy/ghcr.md) · [配置参考](docs/configuration.md)
+- 集成：[OIDC](docs/guide/oidc.md) · [DeepSeek OCR](docs/guide/ocr.md) · [MCP](docs/guide/mcp.md) · [助手](docs/guide/assistant.md)
+- 排障与版本：[故障排查](docs/troubleshooting.md) · [版本与验证状态](docs/releases/index.md)
 
 ## 测试与验收
 
 ```bash
-npm run typecheck        # TypeScript 类型检查
-npm run test:isolated    # 全部测试文件：独立进程 + 串行（Linux/容器推荐，99 项）
-npm test                 # 同进程模式（历史入口；Linux 容器内可能停顿）
-npm run test:e2e         # SQLite 全链路验收（78 项，临时数据目录）
-npm run verify-backup    # SQLite 备份 → 恢复 → 校验记录与原件
-
-npm run test:pg          # 仅 PostgreSQL 集成测试（需要可用的 PostgreSQL）
-npm run dev:imap        # 本地演示 IMAP 服务器（testuser/testpass，1143）
-npm run verify-backup:pg # PostgreSQL 备份恢复验收
+npm run typecheck
+npm run test:isolated   # Linux / 容器推荐：独立进程 + 串行
+npm run test:e2e
+npm run verify-backup
 ```
 
-### Linux 容器与代理
-
-`npm run test:isolated` 使用 `--test-isolation=process --test-concurrency=1`，每个测试文件在独立子进程中串行执行，
-不共享进程状态。这是 Linux 容器中已经验证的运行方式；原有 `npm test` 使用 `--test-isolation=none`，在同进程内执行，
-容器里曾出现停顿，保留用于兼容。
-
-测试会启动并访问 `127.0.0.1` 上的临时 HTTP / OCR / IMAP 服务。如果环境设置了 `HTTP_PROXY` / `HTTPS_PROXY`，
-必须让回环地址绕过代理，否则本地请求会被转发到代理：
-
-```bash
-NO_PROXY=127.0.0.1,localhost,::1 \
-no_proxy=127.0.0.1,localhost,::1 \
-npm run test:isolated
-```
-
-如果代理仍拦截回环请求，可再显式关闭 Node 24 的 fetch 代理开关：
-
-```bash
-NODE_USE_ENV_PROXY=0 npm run test:isolated
-```
-
-### PostgreSQL 测试库
-
-PostgreSQL 测试会重建目标库的 `public` schema，只能指向专用测试库，不要使用业务库：
-
-```bash
-PG_TEST_ADMIN_URL=postgres://postgres@127.0.0.1:55432/postgres \
-PG_TEST_DATABASE=invoice_test_runner \
-npm run test:isolated    # 也可只跑 npm run test:pg
-```
-
-`npm run pg:serve` 依赖 Windows 专用的 `@embedded-postgres/windows-x64`（已改为可选依赖）；Linux 请使用
-Docker 或外部 PostgreSQL，并通过 `PG_TEST_ADMIN_URL` 提供连接。
-
-真实 PostgreSQL 可用以下方式提供（详细步骤见[部署文档](docs/部署.md#10-postgresql-部署)）：
-
-```bash
-# Windows：本机零安装（可选依赖 @embedded-postgres/windows-x64）
-npm run pg:serve
-# 任意平台：Docker
-docker compose -f docker-compose.postgres.yml up -d postgres
-```
-
-实测结果见 [验收报告](docs/验收报告.md) 与 [批次到账验收记录](docs/验收记录-批次到账.md)。
+PostgreSQL 测试需要专用测试库；容器、代理与测试库配置见[测试指南](docs/testing.md)。
+v0.4.1 的实测结果、待联调项与历史版本见[版本与验证状态](docs/releases/index.md)。
 
 ## 配置
 
-所有配置通过环境变量注入，完整列表见 [.env.example](.env.example) 与 [部署文档](docs/部署.md#4-环境变量)。
-常用项：
-
-| 变量 | 默认值 | 说明 |
-| --- | --- | --- |
-| `APP_HOST` / `APP_PORT` | `127.0.0.1` / `8080` | 仅监听本机回环地址 |
-| `APP_BASE_URL` | `http://127.0.0.1:8080` | OIDC 回调与跳转使用 |
-| `DATA_DIR` / `INVOICE_STORAGE_DIR` | `./data` / `./data/files` | 数据库目录 / 原件独立目录 |
-| `DATABASE_DRIVER` | `sqlite` | `sqlite` 或 `postgres` |
-| `DATABASE_URL` | — | PostgreSQL 连接串 |
-| `AUTH_MODE` | `local` | `local` 或 `oidc`；兼容旧配置 |
-| `OIDC_ENABLED` | 随 `AUTH_MODE=oidc` | 是否启用 OIDC；可在 local 模式下单独开启 |
-| `LOCAL_LOGIN_ENABLED` | 随 OIDC 开关 | 是否保留本地密码登录 |
-| `OIDC_AUTO_REGISTER` | `true` | 未知邮箱自动建号 / 拒绝登录 |
-| `OIDC_ISSUER` / `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | — | OIDC 客户端配置 |
-| `OCR_ENABLED` / `OCR_API_URL` / `OCR_API_KEY` | `false` / DeepSeek OCR 接口 / — | OCR 开关、接口与密钥 |
-| `OCR_PURPOSE` / `OCR_TIMEOUT_MS` | `text_recognition` / `180000` | OCR 用途与超时 |
-| `MAX_UPLOAD_MB` / `MAX_UPLOAD_FILES` / `MAX_PDF_PAGES` | 10 / 20 / 5 | 上传限制 |
+所有配置通过环境变量注入。完整变量表、默认值、启动校验与密钥说明统一维护在
+[配置参考](docs/configuration.md)，示例见 [.env.example](.env.example)。
+修改后重启应用；密钥只放在本地 `.env` 或部署环境，不要提交到版本库。
 
 ## 数据与备份
 
-- 数据库只保存文件引用、原始文件名、大小与 SHA-256；原件存放在独立目录（Docker 中为独立命名卷）。
-- SQLite：`npm run backup` 生成一致性快照 + 原件 + `manifest.json`；`npm run restore -- <目录>` 校验后恢复。
-- PostgreSQL：`npm run backup:pg` 导出业务表 JSON + 原件 + 清单；`npm run restore:pg -- <目录>` 校验后恢复。
-- 从 SQLite 升级到 PostgreSQL：`npm run migrate:pg -- --sqlite ./data/invoice.db --postgres <url> --storage ./data/files`。
-- SQLite 备份为整库一致性快照；PostgreSQL 备份/恢复与 SQLite→PostgreSQL 迁移的表清单已包含 `reimbursement_batches`、`reimbursement_batch_invoices`、`reimbursement_batch_events`。
-- 升级前请先备份；迁移在启动时自动执行，修改历史迁移会导致启动被拒绝。
-
+- 数据库只保存文件引用、文件名、大小与 SHA-256；原件在独立目录（Docker 为独立命名卷），两者必须配套备份。
+- SQLite 与 PostgreSQL 的备份、恢复、迁移命令见[部署指南 §6](docs/部署.md#6-备份与恢复)与 §10。
+- 升级前先备份；迁移在启动时自动执行，修改历史迁移会导致启动被拒绝。
 ## 目录结构
 
 ```
@@ -230,8 +198,12 @@ migrations/sqlite/     SQLite 迁移（保留历史）
 migrations/postgres/   PostgreSQL 迁移
 samples/               合成票据（含扫描件）与清单
 scripts/               e2e、备份恢复、PG 迁移、样本生成
-tests/                 单元、接口、PostgreSQL、OIDC、OCR 测试
-docs/                  部署、数据模型、验收报告/记录、复用说明
+mcp-server/            只读 MCP stdio 桥接
+deploy/                GHCR 单容器编排示例
+tests/                 单元、接口、PostgreSQL、OIDC、OCR、邮箱、MCP、批次测试
+docs/                  MkDocs 文档源（快速开始、用户指南、部署、集成、排障、版本）
+mkdocs.yml             文档站配置
+requirements-docs.txt  文档站构建依赖
 ```
 
 ## 权限边界

@@ -1,0 +1,154 @@
+# 票夹（invoice-manager）文档站配置。
+#
+# 本地预览：
+#   python -m venv .venv && . .venv/bin/activate    # Windows: .venv\Scripts\activate
+#   pip install -r requirements-docs.txt
+#   mkdocs serve                                    # http://127.0.0.1:8000/invoice-manager/
+#
+# 发布：推送到 GitHub 的 master 分支后，由 .github/workflows/mkdocs-pages.yml
+# 使用 GitHub Pages 官方 Actions 构建并部署（Source = GitHub Actions，不使用 gh-pages 分支）。
+# 首次启用步骤见 README「文档」章节。
+#
+# 自定义域名：把 site_url 改成实际地址（例如
+# https://docs.example.com/invoice-manager/），并在 GitHub Pages 中配置域名。
+site_name: 票夹 · 发票管理与报销台账
+site_url: https://vilesmeier.github.io/invoice-manager/
+site_description: 中文自托管发票管理与报销台账：上传、识别、核对、查重、报销、批次到账与财务交付包。
+site_author: vilesmeier
+
+repo_name: vilesmeier/invoice-manager
+repo_url: https://github.com/vilesmeier/invoice-manager
+
+docs_dir: docs
+site_dir: site
+
+# 任何警告都视为构建失败，避免导航或链接悄悄失效。
+strict: true
+
+# 内部开发计划不进入公开文档站；真实发票、测试产物与本地配置不在 docs/ 中。
+exclude_docs: |
+  superpowers/
+  **/.env
+  **/*.sqlite
+  **/*.db
+  **/*.pdf
+  **/tmp/
+
+theme:
+  name: material
+  language: zh
+  favicon: assets/favicon.svg
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.expand
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.action.edit
+  font:
+    text: Noto Sans
+    code: JetBrains Mono
+  icon:
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: 切换到深色模式
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: 切换到浅色模式
+
+markdown_extensions:
+  - attr_list
+  - admonition
+  - md_in_html
+  - tables
+  - pymdownx.details
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.keys
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - pymdownx.tilde
+  # 让中文标题生成稳定、可被链接的锚点（README 中的 #4-环境变量 等链接依赖它）。
+  - toc:
+      toc_depth: 4
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+
+plugins:
+  - search:
+      lang:
+        - zh
+        - en
+
+extra:
+  generator: false
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/vilesmeier/invoice-manager
+      name: GitHub 仓库
+    - icon: fontawesome/brands/docker
+      link: https://github.com/vilesmeier/invoice-manager/pkgs/container/invoice-manager
+      name: GHCR 镜像
+
+copyright: 以 MIT 许可证发布 · 文档与代码 © vilesmeier
+
+nav:
+  - 首页: index.md
+  - 快速开始: quickstart.md
+  - 用户指南:
+      - 手动上传: guide/upload.md
+      - 邮箱导入: guide/mail-import.md
+      - 识别与重新识别: guide/recognition.md
+      - 人工核对: guide/review.md
+      - 查重规则: guide/dedupe.md
+      - 项目与归类: guide/projects.md
+      - 报销与到账: guide/reimbursement.md
+      - 报销批次与交付包: guide/reimbursement-batches.md
+  - 部署与管理:
+      - 部署指南: 部署.md
+      - GHCR 镜像部署: deploy/ghcr.md
+      - 配置参考: configuration.md
+  - 集成指南:
+      - 集成总览: guide/integrations/index.md
+      - OIDC 单点登录: guide/oidc.md
+      - DeepSeek OCR: guide/ocr.md
+      - 只读 MCP: guide/mcp.md
+      - 内置助手: guide/assistant.md
+  - 排障与版本:
+      - 故障排查: troubleshooting.md
+      - 版本与验证状态: releases/index.md
+      - v0.4.1: releases/v0.4.1.md
+      - v0.3.0: releases/v0.3.0.md
+      - v0.2.0: releases/v0.2.0.md
+      - 验收报告: 验收报告.md
+      - 批次到账验收记录: 验收记录-批次到账.md
+  - 设计与实现:
+      - 数据模型与权限边界: 数据模型与权限边界.md
+      - 参考项目复用说明: 参考项目复用说明.md
+  - 开发与测试:
+      - 参与开发: development.md
+      - 测试指南: testing.md
