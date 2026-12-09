@@ -18,7 +18,7 @@ SQLite 仍是默认模式，应用默认只监听 `127.0.0.1`。
 - **人工核对**：原件与字段同屏，逐字段标注识别来源，展示冲突与缺失项。
 - **查重**：同一工作空间跨项目；上传按文件 SHA-256 拦截相同 PDF；确认时按 20 位票号或「发票代码 + 号码」精确查重，数据库唯一索引兜底并发；同销方 + 同日期 + 同金额给出疑似重复提示。
 - **项目与报销**：项目创建 / 编辑 / 归档、批量归类；识别状态与报销状态分开；登记报销与到账、纠正金额与日期并记录操作人；项目汇总四类金额；按筛选导出 CSV。
-- **报销批次**：从同一项目勾选多张「已确认、未报销」发票建立草稿，逐票核对/调整金额后一次登记；登记后锁定清单，单票到账与纠正仍生效，批次详情汇总随单票最新数据更新，并可下载批次 CSV。
+- **报销批次与分次到账**：从同一项目勾选多张「已确认、未报销」发票建立草稿，逐票核对/调整金额后一次登记；登记后可按笔登记到账、分配到一张或多张发票，未结清时显示「部分到账」，结清后为「已到账」；支持更正/撤销留痕，批次、项目与 XLSX/CSV/原件交付包使用同一金额口径。
 
 ### PostgreSQL（第二阶段）
 
@@ -34,8 +34,10 @@ SQLite 仍是默认模式，应用默认只监听 `127.0.0.1`。
 - `openid-client` 实现授权码流程 + PKCE，校验 state、nonce 与 ID Token；`state` 一次性消费，防重放。
 - 按 `issuer + subject` 识别用户；同邮箱不会自动合并：已存在本地账号时要求输入本地密码显式确认绑定。
 - 首个管理员：数据库无用户时，首个成功登录的统一身份用户自动成为管理员（`OIDC_BOOTSTRAP_ADMIN`）。
-- 登录成功不等于授权：新用户默认没有工作空间成员资格，管理员按邮箱添加成员后才可访问。
-- 本地密码登录默认在 OIDC 模式下关闭，可通过 `LOCAL_LOGIN_ENABLED=true` 保留兜底管理员。
+- `AUTH_MODE=oidc` 或显式 `OIDC_ENABLED=true` 开启 OIDC；`OIDC_ENABLED=false` 可关闭。
+- 登录成功不等于授权：OIDC 新用户默认没有工作空间成员资格，管理员按邮箱添加成员后才可访问。
+- 未知邮箱由 `OIDC_AUTO_REGISTER` 控制：`true` 自动建号待授权，`false` 拒绝登录；本地没有公开注册入口。
+- OIDC 开启后可用 `LOCAL_LOGIN_ENABLED=false` 完全关闭密码登录；需要兜底管理员时设为 `true`。
 - 权限差异与跨工作空间隔离沿用第一阶段规则。
 
 ### 邮箱自动导入（3A）
@@ -127,7 +129,7 @@ OCR_TIMEOUT_MS=180000
 
 ```bash
 npm run typecheck        # TypeScript 类型检查
-npm run test:isolated    # 全部测试文件：独立进程 + 串行（Linux/容器推荐，82 项）
+npm run test:isolated    # 全部测试文件：独立进程 + 串行（Linux/容器推荐，99 项）
 npm test                 # 同进程模式（历史入口；Linux 容器内可能停顿）
 npm run test:e2e         # SQLite 全链路验收（78 项，临时数据目录）
 npm run verify-backup    # SQLite 备份 → 恢复 → 校验记录与原件
@@ -180,7 +182,7 @@ npm run pg:serve
 docker compose -f docker-compose.postgres.yml up -d postgres
 ```
 
-实测结果见 [验收报告](docs/验收报告.md)。
+实测结果见 [验收报告](docs/验收报告.md) 与 [批次到账验收记录](docs/验收记录-批次到账.md)。
 
 ## 配置
 
@@ -194,8 +196,10 @@ docker compose -f docker-compose.postgres.yml up -d postgres
 | `DATA_DIR` / `INVOICE_STORAGE_DIR` | `./data` / `./data/files` | 数据库目录 / 原件独立目录 |
 | `DATABASE_DRIVER` | `sqlite` | `sqlite` 或 `postgres` |
 | `DATABASE_URL` | — | PostgreSQL 连接串 |
-| `AUTH_MODE` | `local` | `local` 或 `oidc` |
-| `LOCAL_LOGIN_ENABLED` | 随 `AUTH_MODE` | OIDC 模式下是否保留本地登录 |
+| `AUTH_MODE` | `local` | `local` 或 `oidc`；兼容旧配置 |
+| `OIDC_ENABLED` | 随 `AUTH_MODE=oidc` | 是否启用 OIDC；可在 local 模式下单独开启 |
+| `LOCAL_LOGIN_ENABLED` | 随 OIDC 开关 | 是否保留本地密码登录 |
+| `OIDC_AUTO_REGISTER` | `true` | 未知邮箱自动建号 / 拒绝登录 |
 | `OIDC_ISSUER` / `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | — | OIDC 客户端配置 |
 | `OCR_ENABLED` / `OCR_API_URL` / `OCR_API_KEY` | `false` / DeepSeek OCR 接口 / — | OCR 开关、接口与密钥 |
 | `OCR_PURPOSE` / `OCR_TIMEOUT_MS` | `text_recognition` / `180000` | OCR 用途与超时 |
@@ -227,7 +231,7 @@ migrations/postgres/   PostgreSQL 迁移
 samples/               合成票据（含扫描件）与清单
 scripts/               e2e、备份恢复、PG 迁移、样本生成
 tests/                 单元、接口、PostgreSQL、OIDC、OCR 测试
-docs/                  部署、数据模型、验收报告、复用说明
+docs/                  部署、数据模型、验收报告/记录、复用说明
 ```
 
 ## 权限边界
@@ -246,7 +250,7 @@ docs/                  部署、数据模型、验收报告、复用说明
 - 启用 OCR 后，上传的 PDF 会发送到配置的 API 地址；请按部署合规要求开启。
 - 单实例部署；SQLite 模式不支持多副本同时写入。
 - 票面解析按常见版式启发式提取，复杂版式可能需要人工修正。
-- 报销批次 v1 只支持整批一次性登记，不支持分次到账或审批流；Excel 模板、合并打印 PDF、原件 ZIP、审批通知尚未实现；视觉模型未接入。
+- 报销批次已支持分次到账、更正/撤销与财务交付包；审批流、自动对账、Excel 模板、合并打印 PDF、审批通知尚未实现；视觉模型未接入。
 
 ## 许可证与归属
 

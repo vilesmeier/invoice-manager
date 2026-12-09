@@ -43,6 +43,29 @@ export interface ReimbursementBatchEventDto {
   createdAt: string;
 }
 
+export interface ReimbursementBatchArrivalAllocationDto {
+  invoiceId: string;
+  invoiceNumber: string | null;
+  amountCents: number;
+}
+
+export interface ReimbursementBatchArrivalDto {
+  id: string;
+  receivedDate: string;
+  amountCents: number;
+  transactionRef: string;
+  note: string | null;
+  status: 'active' | 'reversed';
+  statusLabel: string;
+  createdBy: string | null;
+  createdAt: string;
+  reversedBy: string | null;
+  reversedAt: string | null;
+  reversalReason: string | null;
+  replacesArrivalId: string | null;
+  allocations: ReimbursementBatchArrivalAllocationDto[];
+}
+
 export interface ReimbursementBatchInvoiceDto {
   invoiceId: string;
   amountCents: number;
@@ -77,10 +100,11 @@ export interface ReimbursementBatchDto {
   updatedAt: string;
   summary: ReimbursementBatchSummary;
   invoices: ReimbursementBatchInvoiceDto[];
+  arrivals: ReimbursementBatchArrivalDto[];
   events: ReimbursementBatchEventDto[];
 }
 
-export interface ReimbursementBatchListItem extends Omit<ReimbursementBatchDto, 'invoices' | 'events'> {}
+export interface ReimbursementBatchListItem extends Omit<ReimbursementBatchDto, 'invoices' | 'arrivals' | 'events'> {}
 
 export interface BatchValidationError {
   invoiceId: string;
@@ -93,6 +117,31 @@ interface BatchInvoiceRow {
   amount_cents: number;
   added_by: string | null;
   added_at: string;
+}
+
+
+interface BatchArrivalRow {
+  id: string;
+  received_date: string;
+  amount_cents: number | string;
+  transaction_ref: string;
+  note: string | null;
+  status: 'active' | 'reversed';
+  created_by: string | null;
+  created_by_name: string | null;
+  created_at: string;
+  reversed_by: string | null;
+  reversed_by_name: string | null;
+  reversed_at: string | null;
+  reversal_reason: string | null;
+  replaces_arrival_id: string | null;
+}
+
+interface BatchArrivalAllocationRow {
+  arrival_id: string;
+  invoice_id: string;
+  invoice_number: string | null;
+  amount_cents: number | string;
 }
 
 interface BatchEventRow {
@@ -136,10 +185,15 @@ const BATCH_LIST_SELECT = `
          COALESCE(SUM(bi.amount_cents), 0) AS planned_total_cents,
          COALESCE(SUM(CASE WHEN i.reimbursement_status IN ('reimbursed', 'received')
                            THEN i.reimbursed_amount_cents ELSE 0 END), 0) AS registered_cents,
-         COALESCE(SUM(CASE WHEN i.reimbursement_status = 'reimbursed'
-                           THEN i.reimbursed_amount_cents ELSE 0 END), 0) AS pending_cents,
-         COALESCE(SUM(CASE WHEN i.reimbursement_status = 'received'
-                           THEN i.arrived_amount_cents ELSE 0 END), 0) AS arrived_cents
+         COALESCE(SUM(CASE WHEN i.reimbursement_status IN ('reimbursed', 'received')
+                           THEN CASE
+                             WHEN (COALESCE(i.reimbursed_amount_cents, 0) - COALESCE(i.arrived_amount_cents, 0)) > 0
+                             THEN COALESCE(i.reimbursed_amount_cents, 0) - COALESCE(i.arrived_amount_cents, 0)
+                             ELSE 0
+                           END
+                           ELSE 0 END), 0) AS pending_cents,
+         COALESCE(SUM(CASE WHEN i.reimbursement_status IN ('reimbursed', 'received')
+                           THEN COALESCE(i.arrived_amount_cents, 0) ELSE 0 END), 0) AS arrived_cents
     FROM reimbursement_batches b
     JOIN projects p ON p.id = b.project_id AND p.workspace_id = b.workspace_id
     LEFT JOIN reimbursement_batch_invoices bi
@@ -212,9 +266,12 @@ function invoiceAmounts(invoice: InvoiceDto): {
     invoice.reimbursementStatus === 'reimbursed' || invoice.reimbursementStatus === 'received'
       ? (invoice.reimbursedAmountCents ?? 0)
       : 0;
-  const pending = invoice.reimbursementStatus === 'reimbursed' ? (invoice.reimbursedAmountCents ?? 0) : 0;
-  const arrived = invoice.reimbursementStatus === 'received' ? (invoice.arrivedAmountCents ?? 0) : 0;
-  return { registeredCents: registered, pendingArrivalCents: pending, arrivedCents: arrived };
+  const arrived = registered ? (invoice.arrivedAmountCents ?? 0) : 0;
+  return {
+    registeredCents: registered,
+    pendingArrivalCents: Math.max(registered - arrived, 0),
+    arrivedCents: arrived,
+  };
 }
 
 function summarize(
@@ -300,6 +357,58 @@ async function getBatchEvents(
   }));
 }
 
+async function getBatchArrivals(
+  db: Database,
+  workspaceId: string,
+  batchId: string,
+): Promise<ReimbursementBatchArrivalDto[]> {
+  const rows = await db.all<BatchArrivalRow>(
+    `SELECT id, received_date, amount_cents, transaction_ref, note, status,
+            created_by, created_by_name, created_at, reversed_by, reversed_by_name,
+            reversed_at, reversal_reason, replaces_arrival_id
+       FROM reimbursement_batch_arrivals
+      WHERE workspace_id = ? AND batch_id = ?
+      ORDER BY created_at ASC, id ASC`,
+    [workspaceId, batchId],
+  );
+  if (!rows.length) return [];
+  const allocations = await db.all<BatchArrivalAllocationRow>(
+    `SELECT a.arrival_id, a.invoice_id, i.invoice_number, a.amount_cents
+       FROM reimbursement_batch_arrival_allocations a
+       LEFT JOIN invoices i
+         ON i.id = a.invoice_id AND i.workspace_id = a.workspace_id
+      WHERE a.workspace_id = ? AND a.batch_id = ?
+      ORDER BY a.created_at ASC, a.id ASC`,
+    [workspaceId, batchId],
+  );
+  const allocationsByArrival = new Map<string, ReimbursementBatchArrivalAllocationDto[]>();
+  for (const allocation of allocations) {
+    const list = allocationsByArrival.get(allocation.arrival_id) ?? [];
+    list.push({
+      invoiceId: allocation.invoice_id,
+      invoiceNumber: allocation.invoice_number,
+      amountCents: Number(allocation.amount_cents),
+    });
+    allocationsByArrival.set(allocation.arrival_id, list);
+  }
+  return rows.map((row) => ({
+    id: row.id,
+    receivedDate: row.received_date,
+    amountCents: Number(row.amount_cents),
+    transactionRef: row.transaction_ref,
+    note: row.note,
+    status: row.status,
+    statusLabel: row.status === 'active' ? '有效' : '已撤销',
+    createdBy: row.created_by_name ?? row.created_by,
+    createdAt: row.created_at,
+    reversedBy: row.reversed_by_name ?? row.reversed_by,
+    reversedAt: row.reversed_at,
+    reversalReason: row.reversal_reason,
+    replacesArrivalId: row.replaces_arrival_id,
+    allocations: allocationsByArrival.get(row.id) ?? [],
+  }));
+}
+
 async function recordBatchEvent(
   db: Database,
   input: {
@@ -363,6 +472,7 @@ async function toBatchDto(
     invoice,
     ...invoiceAmounts(invoice),
   }));
+  const arrivals = await getBatchArrivals(db, workspaceId, row.id);
   const events = await getBatchEvents(db, workspaceId, row.id);
   return {
     id: row.id,
@@ -381,6 +491,7 @@ async function toBatchDto(
       invoice,
     }))),
     invoices,
+    arrivals,
     events,
   };
 }
@@ -902,4 +1013,485 @@ export async function reimbursementBatchCsv(
     batch,
     rows: [INVOICE_CSV_HEADERS, ...invoiceCsvRows(batch.invoices.map((item) => item.invoice))],
   };
+}
+
+interface NormalizedArrivalAllocation {
+  invoiceId: string;
+  amountCents: number;
+}
+
+interface NormalizedArrivalInput {
+  receivedDate: string;
+  amountCents: number;
+  transactionRef: string;
+  note: string | null;
+  idempotencyKey: string | null;
+  allocations: NormalizedArrivalAllocation[];
+}
+
+function requiredText(value: unknown, field: string, max: number): string {
+  if (typeof value !== 'string') throw badRequest(`${field}必须是字符串`);
+  const text = value.trim();
+  if (!text) throw badRequest(`${field}不能为空`);
+  if (text.length > max) throw badRequest(`${field}不能超过 ${max} 个字符`);
+  return text;
+}
+
+function optionalText(value: unknown, field: string, max: number): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') throw badRequest(`${field}必须是字符串`);
+  const text = value.trim();
+  if (!text) return null;
+  if (text.length > max) throw badRequest(`${field}不能超过 ${max} 个字符`);
+  return text;
+}
+
+function positiveCents(value: unknown, field: string): number {
+  const parsed = typeof value === 'number' ? value : Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw badRequest(`${field}必须是正整数分`);
+  }
+  return parsed;
+}
+
+function normalizeArrivalInput(value: unknown): NormalizedArrivalInput {
+  if (!value || typeof value !== 'object') throw badRequest('到账参数不合法');
+  const input = value as Record<string, unknown>;
+  const receivedDate = requiredText(input.receivedDate, '到账日期', 10);
+  if (!isValidDate(receivedDate)) throw badRequest('到账日期必须是 YYYY-MM-DD 格式的有效日期');
+  const amountCents = positiveCents(input.amountCents, '本次实收金额');
+  const transactionRef = requiredText(input.transactionRef, '流水号', 120);
+  const note = optionalText(input.note, '备注', 500);
+  const idempotencyKey = optionalText(input.idempotencyKey, '幂等键', 100);
+  if (!Array.isArray(input.allocations) || !input.allocations.length) {
+    throw badRequest('请至少选择一张发票分配金额');
+  }
+  if (input.allocations.length > 200) throw badRequest('单次最多分配给 200 张发票');
+  const allocations: NormalizedArrivalAllocation[] = [];
+  const seen = new Set<string>();
+  let total = 0;
+  for (const raw of input.allocations) {
+    if (!raw || typeof raw !== 'object') throw badRequest('逐票分配参数不合法');
+    const item = raw as Record<string, unknown>;
+    const invoiceId = requiredText(item.invoiceId, '发票 ID', 100);
+    if (seen.has(invoiceId)) throw badRequest('逐票分配中包含重复发票');
+    seen.add(invoiceId);
+    const allocationCents = positiveCents(item.amountCents, '逐票分配金额');
+    total += allocationCents;
+    allocations.push({ invoiceId, amountCents: allocationCents });
+  }
+  if (total !== amountCents) {
+    throw badRequest('逐票分配合计必须等于本次实收金额', {
+      amountCents,
+      allocationTotalCents: total,
+    });
+  }
+  return { receivedDate, amountCents, transactionRef, note, idempotencyKey, allocations };
+}
+
+function normalizeReason(value: unknown): string {
+  return requiredText(value, '更正/撤销原因', 500);
+}
+
+async function batchInvoiceState(
+  db: Database,
+  workspaceId: string,
+  batchId: string,
+): Promise<{
+  members: BatchInvoiceRow[];
+  rows: InvoiceJoinedRow[];
+}> {
+  const members = await getBatchMembers(db, workspaceId, batchId);
+  const rows = await getInvoiceRowsByIds(db, workspaceId, members.map((member) => member.invoice_id));
+  return { members, rows };
+}
+
+function validateAllocations(
+  allocations: NormalizedArrivalAllocation[],
+  members: BatchInvoiceRow[],
+  rows: InvoiceJoinedRow[],
+): void {
+  const memberById = new Map(members.map((member) => [member.invoice_id, member]));
+  const rowById = new Map(rows.map((row) => [row.id, row]));
+  for (const allocation of allocations) {
+    const member = memberById.get(allocation.invoiceId);
+    const row = rowById.get(allocation.invoiceId);
+    if (!member || !row) {
+      throw badRequest('分配发票不属于当前批次', { invoiceId: allocation.invoiceId });
+    }
+    const registered = Number(member.amount_cents);
+    const arrived = Number(row.arrived_amount_cents ?? 0);
+    const remaining = Math.max(registered - arrived, 0);
+    if (allocation.amountCents > remaining) {
+      throw badRequest('分配金额超过该发票未到账金额', {
+        invoiceId: allocation.invoiceId,
+        remainingCents: remaining,
+        allocationCents: allocation.amountCents,
+      });
+    }
+  }
+}
+
+async function latestArrivalDate(
+  db: Database,
+  workspaceId: string,
+  batchId: string,
+  invoiceId: string,
+): Promise<string | null> {
+  const row = await db.get<{ received_date: string | null }>(
+    `SELECT MAX(a.received_date) AS received_date
+       FROM reimbursement_batch_arrival_allocations al
+       JOIN reimbursement_batch_arrivals a
+         ON a.id = al.arrival_id AND a.workspace_id = al.workspace_id
+      WHERE al.workspace_id = ? AND al.batch_id = ? AND al.invoice_id = ?
+        AND a.status = 'active'`,
+    [workspaceId, batchId, invoiceId],
+  );
+  return row?.received_date ?? null;
+}
+
+async function applyArrivalDelta(
+  db: Database,
+  input: {
+    workspaceId: string;
+    batchId: string;
+    invoiceId: string;
+    deltaCents: number;
+    memberAmountCents: number;
+    receivedDate: string;
+  },
+): Promise<void> {
+  const row = await db.get<{
+    reimbursed_amount_cents: number | null;
+    arrived_amount_cents: number | null;
+    arrival_date: string | null;
+  }>(
+    `SELECT reimbursed_amount_cents, arrived_amount_cents, arrival_date
+       FROM invoices WHERE workspace_id = ? AND id = ?`,
+    [input.workspaceId, input.invoiceId],
+  );
+  if (!row) throw notFound('批次中的发票不存在');
+  const currentArrived = Number(row.arrived_amount_cents ?? 0);
+  const nextArrived = currentArrived + input.deltaCents;
+  if (nextArrived < 0) throw conflict('发票到账金额不能为负数');
+  const registered = Number(row.reimbursed_amount_cents ?? input.memberAmountCents);
+  const nextStatus = registered > 0 && nextArrived >= registered ? 'received' : 'reimbursed';
+  const nextDate =
+    nextArrived > 0
+      ? ((await latestArrivalDate(db, input.workspaceId, input.batchId, input.invoiceId)) ?? input.receivedDate)
+      : null;
+  const updated = await db.run(
+    `UPDATE invoices
+        SET arrived_amount_cents = ?, reimbursement_status = ?, arrival_date = ?, updated_at = ?
+      WHERE workspace_id = ? AND id = ? AND COALESCE(arrived_amount_cents, 0) = ?`,
+    [nextArrived, nextStatus, nextDate, nowIso(), input.workspaceId, input.invoiceId, currentArrived],
+  );
+  if (updated.changes !== 1) {
+    throw conflict('发票到账金额已被其他请求修改，请刷新后重试', { invoiceId: input.invoiceId });
+  }
+}
+
+async function insertArrival(
+  db: Database,
+  input: {
+    workspaceId: string;
+    batchId: string;
+    actor: { id: string; name: string };
+    normalized: NormalizedArrivalInput;
+    replacesArrivalId?: string | null;
+  },
+): Promise<string> {
+  const id = newId();
+  const now = nowIso();
+  await db.run(
+    `INSERT INTO reimbursement_batch_arrivals
+       (id, workspace_id, batch_id, received_date, amount_cents, transaction_ref, note,
+        status, idempotency_key, created_by, created_by_name, created_at, updated_at,
+        replaces_arrival_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      input.workspaceId,
+      input.batchId,
+      input.normalized.receivedDate,
+      input.normalized.amountCents,
+      input.normalized.transactionRef,
+      input.normalized.note,
+      input.normalized.idempotencyKey,
+      input.actor.id,
+      input.actor.name,
+      now,
+      now,
+      input.replacesArrivalId ?? null,
+    ],
+  );
+  return id;
+}
+
+async function insertAllocations(
+  db: Database,
+  input: {
+    workspaceId: string;
+    batchId: string;
+    arrivalId: string;
+    allocations: NormalizedArrivalAllocation[];
+  },
+): Promise<void> {
+  const now = nowIso();
+  for (const allocation of input.allocations) {
+    await db.run(
+      `INSERT INTO reimbursement_batch_arrival_allocations
+         (id, workspace_id, batch_id, arrival_id, invoice_id, amount_cents, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        newId(),
+        input.workspaceId,
+        input.batchId,
+        input.arrivalId,
+        allocation.invoiceId,
+        allocation.amountCents,
+        now,
+      ],
+    );
+  }
+}
+
+async function applyAllocations(
+  db: Database,
+  input: {
+    workspaceId: string;
+    batchId: string;
+    actor: { id: string; name: string };
+    normalized: NormalizedArrivalInput;
+    members: BatchInvoiceRow[];
+  },
+): Promise<void> {
+  const memberById = new Map(input.members.map((member) => [member.invoice_id, member]));
+  for (const allocation of input.normalized.allocations) {
+    const member = memberById.get(allocation.invoiceId);
+    if (!member) throw badRequest('分配发票不属于当前批次');
+    await applyArrivalDelta(db, {
+      workspaceId: input.workspaceId,
+      batchId: input.batchId,
+      invoiceId: allocation.invoiceId,
+      deltaCents: allocation.amountCents,
+      memberAmountCents: Number(member.amount_cents),
+      receivedDate: input.normalized.receivedDate,
+    });
+  }
+}
+
+export async function registerReimbursementBatchArrival(
+  db: Database,
+  workspaceId: string,
+  actor: { id: string; name: string },
+  batchId: string,
+  value: unknown,
+): Promise<ReimbursementBatchDto> {
+  const normalized = normalizeArrivalInput(value);
+  try {
+    await db.transaction(async (tx) => {
+      const batch = await lockBatchRow(tx, workspaceId, batchId);
+      if (!batch) throw notFound('报销批次不存在');
+      if (batch.status !== 'registered') throw badRequest('批次登记报销后才能登记到账');
+      const { members, rows } = await batchInvoiceState(tx, workspaceId, batchId);
+      if (!members.length) throw badRequest('批次中没有发票');
+      if (normalized.idempotencyKey) {
+        const duplicate = await tx.get<{ id: string }>(
+          `SELECT id FROM reimbursement_batch_arrivals
+            WHERE workspace_id = ? AND batch_id = ? AND idempotency_key = ?`,
+          [workspaceId, batchId, normalized.idempotencyKey],
+        );
+        if (duplicate) throw conflict('重复的到账登记');
+      }
+      validateAllocations(normalized.allocations, members, rows);
+      const arrivalId = await insertArrival(tx, {
+        workspaceId,
+        batchId,
+        actor,
+        normalized,
+      });
+      await insertAllocations(tx, {
+        workspaceId,
+        batchId,
+        arrivalId,
+        allocations: normalized.allocations,
+      });
+      await applyAllocations(tx, {
+        workspaceId,
+        batchId,
+        actor,
+        normalized,
+        members,
+      });
+      await recordBatchEvent(tx, {
+        workspaceId,
+        batchId,
+        actorUserId: actor.id,
+        actorName: actor.name,
+        action: 'arrival_registered',
+        detail: {
+          arrivalId,
+          receivedDate: normalized.receivedDate,
+          amountCents: normalized.amountCents,
+          transactionRef: normalized.transactionRef,
+          allocations: normalized.allocations,
+        },
+      });
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) throw conflict('重复的到账登记');
+    throw error;
+  }
+  const detail = await getReimbursementBatch(db, workspaceId, batchId);
+  if (!detail) throw notFound('报销批次不存在');
+  return detail;
+}
+
+async function reverseArrivalAllocations(
+  db: Database,
+  workspaceId: string,
+  batchId: string,
+  arrivalId: string,
+  actor: { id: string; name: string },
+  reason: string,
+): Promise<BatchArrivalRow> {
+  const arrival = await db.get<BatchArrivalRow>(
+    `SELECT id, received_date, amount_cents, transaction_ref, note, status,
+            created_by, created_by_name, created_at, reversed_by, reversed_by_name,
+            reversed_at, reversal_reason, replaces_arrival_id
+       FROM reimbursement_batch_arrivals
+      WHERE workspace_id = ? AND batch_id = ? AND id = ?`,
+    [workspaceId, batchId, arrivalId],
+  );
+  if (!arrival) throw notFound('到账记录不存在');
+  if (arrival.status !== 'active') throw conflict('该到账记录已撤销');
+  const allocations = await db.all<{ invoice_id: string; amount_cents: number }>(
+    `SELECT invoice_id, amount_cents
+       FROM reimbursement_batch_arrival_allocations
+      WHERE workspace_id = ? AND batch_id = ? AND arrival_id = ?`,
+    [workspaceId, batchId, arrivalId],
+  );
+  const now = nowIso();
+  const updated = await db.run(
+    `UPDATE reimbursement_batch_arrivals
+        SET status = 'reversed', reversed_by = ?, reversed_by_name = ?,
+            reversed_at = ?, reversal_reason = ?, updated_at = ?
+      WHERE workspace_id = ? AND batch_id = ? AND id = ? AND status = 'active'`,
+    [actor.id, actor.name, now, reason, now, workspaceId, batchId, arrivalId],
+  );
+  if (updated.changes !== 1) throw conflict('该到账记录已撤销');
+  const { members } = await batchInvoiceState(db, workspaceId, batchId);
+  const memberById = new Map(members.map((member) => [member.invoice_id, member]));
+  for (const allocation of allocations) {
+    const member = memberById.get(allocation.invoice_id);
+    if (!member) throw conflict('到账分配对应的发票已不在批次中');
+    await applyArrivalDelta(db, {
+      workspaceId,
+      batchId,
+      invoiceId: allocation.invoice_id,
+      deltaCents: -Number(allocation.amount_cents),
+      memberAmountCents: Number(member.amount_cents),
+      receivedDate: arrival.received_date,
+    });
+  }
+  return { ...arrival, status: 'reversed' };
+}
+
+export async function correctReimbursementBatchArrival(
+  db: Database,
+  workspaceId: string,
+  actor: { id: string; name: string },
+  batchId: string,
+  arrivalId: string,
+  value: unknown,
+): Promise<ReimbursementBatchDto> {
+  const normalized = normalizeArrivalInput(value);
+  const reason = normalizeReason((value as Record<string, unknown>)?.reason);
+  try {
+    await db.transaction(async (tx) => {
+      const batch = await lockBatchRow(tx, workspaceId, batchId);
+      if (!batch) throw notFound('报销批次不存在');
+      if (batch.status !== 'registered') throw badRequest('批次登记报销后才能更正到账');
+      if (normalized.idempotencyKey) {
+        const duplicate = await tx.get<{ id: string }>(
+          `SELECT id FROM reimbursement_batch_arrivals
+            WHERE workspace_id = ? AND batch_id = ? AND idempotency_key = ?`,
+          [workspaceId, batchId, normalized.idempotencyKey],
+        );
+        if (duplicate) throw conflict('重复的到账登记');
+      }
+      await reverseArrivalAllocations(tx, workspaceId, batchId, arrivalId, actor, reason);
+      const { members, rows } = await batchInvoiceState(tx, workspaceId, batchId);
+      validateAllocations(normalized.allocations, members, rows);
+      const newArrivalId = await insertArrival(tx, {
+        workspaceId,
+        batchId,
+        actor,
+        normalized,
+        replacesArrivalId: arrivalId,
+      });
+      await insertAllocations(tx, {
+        workspaceId,
+        batchId,
+        arrivalId: newArrivalId,
+        allocations: normalized.allocations,
+      });
+      await applyAllocations(tx, {
+        workspaceId,
+        batchId,
+        actor,
+        normalized,
+        members,
+      });
+      await recordBatchEvent(tx, {
+        workspaceId,
+        batchId,
+        actorUserId: actor.id,
+        actorName: actor.name,
+        action: 'arrival_corrected',
+        detail: {
+          originalArrivalId: arrivalId,
+          arrivalId: newArrivalId,
+          reason,
+          amountCents: normalized.amountCents,
+          allocations: normalized.allocations,
+        },
+      });
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) throw conflict('重复的到账登记');
+    throw error;
+  }
+  const detail = await getReimbursementBatch(db, workspaceId, batchId);
+  if (!detail) throw notFound('报销批次不存在');
+  return detail;
+}
+
+export async function reverseReimbursementBatchArrival(
+  db: Database,
+  workspaceId: string,
+  actor: { id: string; name: string },
+  batchId: string,
+  arrivalId: string,
+  value: unknown,
+): Promise<ReimbursementBatchDto> {
+  const reason = normalizeReason((value as Record<string, unknown>)?.reason);
+  await db.transaction(async (tx) => {
+    const batch = await lockBatchRow(tx, workspaceId, batchId);
+    if (!batch) throw notFound('报销批次不存在');
+    if (batch.status !== 'registered') throw badRequest('批次登记报销后才能撤销到账');
+    await reverseArrivalAllocations(tx, workspaceId, batchId, arrivalId, actor, reason);
+    await recordBatchEvent(tx, {
+      workspaceId,
+      batchId,
+      actorUserId: actor.id,
+      actorName: actor.name,
+      action: 'arrival_reversed',
+      detail: { arrivalId, reason },
+    });
+  });
+  const detail = await getReimbursementBatch(db, workspaceId, batchId);
+  if (!detail) throw notFound('报销批次不存在');
+  return detail;
 }

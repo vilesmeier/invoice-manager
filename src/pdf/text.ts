@@ -7,11 +7,21 @@ export interface PdfTextLine {
   x: number;
 }
 
+export interface PdfTextFragment {
+  page: number;
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface PdfTextResult {
   pageCount: number;
   lines: PdfTextLine[];
   text: string;
   charCount: number;
+  fragments: PdfTextFragment[];
 }
 
 interface PdfjsModule {
@@ -31,6 +41,7 @@ interface PdfPageLike {
 interface PdfTextItemLike {
   str?: string;
   width?: number;
+  height?: number;
   transform?: number[];
 }
 
@@ -84,21 +95,33 @@ export async function extractPdfText(
   const doc = await loading.promise;
   const maxPages = Math.max(1, options.maxPages ?? doc.numPages);
   const lines: PdfTextLine[] = [];
+  const allFragments: PdfTextFragment[] = [];
 
   try {
     for (let pageNumber = 1; pageNumber <= Math.min(doc.numPages, maxPages); pageNumber += 1) {
       const page = await doc.getPage(pageNumber);
       const content = await page.getTextContent();
-      const fragments: Array<{ str: string; x: number; y: number; width: number }> = [];
+      const fragments: Array<{ page: number; str: string; x: number; y: number; width: number; height: number }> = [];
       for (const item of content.items) {
         const str = typeof item.str === 'string' ? item.str : '';
         if (!str.trim()) continue;
         const transform = Array.isArray(item.transform) ? item.transform : [0, 0, 0, 0, 0, 0];
-        fragments.push({
+        const fragment = {
+          page: pageNumber,
           str,
           x: Number(transform[4] ?? 0),
           y: Number(transform[5] ?? 0),
           width: Number(item.width ?? 0),
+          height: Number(item.height ?? 0),
+        };
+        fragments.push(fragment);
+        allFragments.push({
+          page: fragment.page,
+          text: fragment.str,
+          x: fragment.x,
+          y: fragment.y,
+          width: fragment.width,
+          height: fragment.height,
         });
       }
 
@@ -135,6 +158,7 @@ export async function extractPdfText(
     lines,
     text,
     charCount: text.replace(/\s/g, '').length,
+    fragments: allFragments,
   };
 }
 

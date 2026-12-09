@@ -2,7 +2,7 @@ import { normalizeInvoiceCode, normalizeInvoiceNumber, normalizeTaxId } from '..
 import type { InvoiceType } from '../domain/invoice-number.ts';
 import { parseMoneyToCents } from '../domain/money.ts';
 import { isValidDate } from '../util/time.ts';
-import type { PdfTextLine } from './text.ts';
+import type { PdfTextFragment, PdfTextLine } from './text.ts';
 
 export interface ParsedItem {
   name: string | null;
@@ -187,11 +187,138 @@ function pickMoneyTokens(line: string): number[] {
   return tokens.map((token) => parseMoneyToCents(token)).filter((value): value is number => value !== null);
 }
 
+interface VerticalPartyLabel {
+  x: number;
+  topY: number;
+  bottomY: number;
+}
+
+function findVerticalLabels(fragments: PdfTextFragment[], chars: string[]): VerticalPartyLabel[] {
+  const labels: VerticalPartyLabel[] = [];
+  for (const first of fragments.filter((fragment) => fragment.text.trim() === chars[0])) {
+    let current = first;
+    const sequence = [first];
+    for (const char of chars.slice(1)) {
+      const next = fragments
+        .filter(
+          (fragment) =>
+            fragment.text.trim() === char &&
+            Math.abs(fragment.x - current.x) <= 4 &&
+            current.y - fragment.y >= 5 &&
+            current.y - fragment.y <= 30,
+        )
+        .sort((a, b) => b.y - a.y)[0];
+      if (!next) break;
+      sequence.push(next);
+      current = next;
+    }
+    if (sequence.length === chars.length) {
+      labels.push({
+        x: Math.min(...sequence.map((fragment) => fragment.x)),
+        topY: Math.max(...sequence.map((fragment) => fragment.y)),
+        bottomY: Math.min(...sequence.map((fragment) => fragment.y)),
+      });
+    }
+  }
+  return labels.sort((a, b) => a.x - b.x);
+}
+
+function partyFromColumn(
+  fragments: PdfTextFragment[],
+  tableHeaderY: number,
+): PartyInfo {
+  const candidates = fragments.filter(
+    (fragment) => fragment.y > tableHeaderY + 1,
+  );
+  let name: string | null = null;
+  let taxId: string | null = null;
+
+  const nameLabels = candidates
+    .filter((fragment) => {
+      const compact = stripSpaces(fragment.text);
+      return compact.includes('名称') && !compact.includes('项目名称') && !compact.includes('货物或应税劳务');
+    })
+    .sort((a, b) => b.y - a.y);
+  for (const label of nameLabels) {
+    const row = candidates
+      .filter((fragment) => Math.abs(fragment.y - label.y) <= 2.5 && fragment.x >= label.x - 1)
+      .sort((a, b) => a.x - b.x);
+    const rowText = row.map((fragment) => fragment.text).join(' ');
+    const value = rowText.replace(/^[\s\S]*?名称[:：]?/, '').trim();
+    if (value.length >= 2 && value !== '项目名称') {
+      name = value;
+      break;
+    }
+  }
+
+  const taxLabels = candidates
+    .filter((fragment) => /统一社会信用代码|纳税人识别号/.test(stripSpaces(fragment.text)))
+    .sort((a, b) => b.y - a.y);
+  for (const label of taxLabels) {
+    const row = candidates
+      .filter((fragment) => Math.abs(fragment.y - label.y) <= 2.5 && fragment.x >= label.x - 1)
+      .sort((a, b) => a.x - b.x);
+    const match = /([0-9A-Z]{15,20})/.exec(stripSpaces(row.map((fragment) => fragment.text).join('')));
+    if (match?.[1]) {
+      taxId = match[1].toUpperCase();
+      break;
+    }
+  }
+  if (!taxId) {
+    for (const fragment of candidates) {
+      const match = /([0-9A-Z]{15,20})/.exec(stripSpaces(fragment.text));
+      if (match?.[1]) {
+        taxId = match[1].toUpperCase();
+        break;
+      }
+    }
+  }
+  return { name, taxId };
+}
+
+/**
+ * 识别竖排的「购买方 / 销售方」标签：标签字符通常在同一 x 列逐字向下排列。
+ * 找到左右两栏后，按栏位 x 区间读取名称和税号；表格区域整体排除，避免把
+ * 「项目名称」当成销售方名称。
+ */
+function extractPartyColumns(fragments: PdfTextFragment[]): { buyer: PartyInfo; seller: PartyInfo } | null {
+  if (!fragments.length) return null;
+  const pages = [...new Set(fragments.map((fragment) => fragment.page))].sort((a, b) => a - b);
+  for (const page of pages) {
+    const pageFragments = fragments.filter((fragment) => fragment.page === page);
+    const buyerLabels = findVerticalLabels(pageFragments, ['购', '买', '方']);
+    const sellerLabels = findVerticalLabels(pageFragments, ['销', '售', '方']);
+    if (!buyerLabels.length || !sellerLabels.length) continue;
+    const buyerLabel = buyerLabels[0]!;
+    const sellerLabel = sellerLabels.find((label) => label.x - buyerLabel.x > 100);
+    if (!sellerLabel) continue;
+
+    const tableHeaderY = Math.max(
+      ...pageFragments
+        .filter((fragment) => /项目名称|货物或应税劳务/.test(stripSpaces(fragment.text)))
+        .map((fragment) => fragment.y),
+      -Infinity,
+    );
+    const midX = (buyerLabel.x + sellerLabel.x) / 2;
+    const buyerFragments = pageFragments.filter((fragment) => fragment.x < midX);
+    const sellerFragments = pageFragments.filter((fragment) => fragment.x >= midX);
+    return {
+      buyer: partyFromColumn(buyerFragments, tableHeaderY),
+      seller: partyFromColumn(sellerFragments, tableHeaderY),
+    };
+  }
+  return null;
+}
+
 /**
  * 解析票面文字。仅做「尽力而为」的字段抽取：
  * 缺失字段留空并进入 missing，多候选值进入 conflicts，由人工核对。
  */
-export function parseInvoiceText(lines: PdfTextLine[], text: string): ParsedInvoice {
+export function parseInvoiceText(
+  lines: PdfTextLine[],
+  text: string,
+  fragments: PdfTextFragment[] = [],
+): ParsedInvoice {
   const compactText = stripSpaces(text);
   const invoiceType = detectInvoiceType(lines, compactText);
   const warnings: string[] = [];
@@ -248,6 +375,12 @@ export function parseInvoiceText(lines: PdfTextLine[], text: string): ParsedInvo
   if (!seller.name) {
     const match = /销售方名称[:：]?([^\n]{2,60})/.exec(text);
     if (match?.[1]) seller.name = match[1].trim();
+  }
+
+  const columnParties = extractPartyColumns(fragments);
+  if (columnParties) {
+    buyer = columnParties.buyer;
+    seller = columnParties.seller;
   }
 
   // ── 金额 ────────────────────────────────────────────────────

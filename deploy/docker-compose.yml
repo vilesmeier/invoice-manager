@@ -1,0 +1,46 @@
+services:
+  invoice-ledger:
+    # 使用 GitHub Actions 构建并推送到 GHCR 的镜像，不在本机构建。
+    # 如果 GitHub 仓库地址不同，请在 deploy/.env 中修改 INVOICE_IMAGE。
+    image: ${INVOICE_IMAGE:?请在 deploy/.env 设置 INVOICE_IMAGE}
+    pull_policy: always
+    container_name: invoice-ledger
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # 容器内监听所有接口，宿主机只发布到 127.0.0.1。
+      APP_HOST: 0.0.0.0
+      APP_PORT: "8080"
+      TZ: Asia/Shanghai
+      DATA_DIR: /data
+      SQLITE_PATH: /data/invoice.db
+      INVOICE_STORAGE_DIR: /files
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - invoice-ledger-db:/data
+      - invoice-ledger-files:/files
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/healthz').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  invoice-ledger-db:
+    name: invoice-ledger-db
+  invoice-ledger-files:
+    name: invoice-ledger-files

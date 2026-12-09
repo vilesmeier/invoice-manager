@@ -96,7 +96,22 @@ export const batches = {
     }),
   register: (id, payload) =>
     api(`/api/reimbursement-batches/${id}/register`, { method: 'POST', body: payload }),
+  registerArrival: (id, payload) =>
+    api(`/api/reimbursement-batches/${id}/arrivals`, { method: 'POST', body: payload }),
+  correctArrival: (id, arrivalId, payload) =>
+    api(`/api/reimbursement-batches/${id}/arrivals/${arrivalId}/correct`, {
+      method: 'POST',
+      body: payload,
+    }),
+  reverseArrival: (id, arrivalId, payload) =>
+    api(`/api/reimbursement-batches/${id}/arrivals/${arrivalId}/reverse`, {
+      method: 'POST',
+      body: payload,
+    }),
   csvUrl: (id) => `/api/reimbursement-batches/${id}/csv`,
+  exportUrl: (id) => `/api/reimbursement-batches/${id}/export`,
+  xlsxUrl: (id) => `/api/reimbursement-batches/${id}/export.xlsx`,
+  originalsUrl: (id) => `/api/reimbursement-batches/${id}/originals.zip`,
 };
 
 export const members = {

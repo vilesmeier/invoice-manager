@@ -56,7 +56,7 @@ export function oidcRoutes(db: Database, config: AppConfig): Router {
   const router = Router();
 
   router.get('/start', async (req: Request, res: Response) => {
-    if (config.auth.mode !== 'oidc') throw notFound('未启用 OIDC 登录');
+    if (!config.auth.oidc.enabled) throw notFound('未启用 OIDC 登录');
     const oidc = await getOidcConfiguration(config);
     await purgeExpiredOidcTransactions(db);
 
@@ -79,7 +79,7 @@ export function oidcRoutes(db: Database, config: AppConfig): Router {
   });
 
   router.get('/callback', async (req: Request, res: Response) => {
-    if (config.auth.mode !== 'oidc') throw notFound('未启用 OIDC 登录');
+    if (!config.auth.oidc.enabled) throw notFound('未启用 OIDC 登录');
     const state = typeof req.query.state === 'string' ? req.query.state : '';
     if (!state) return fail(res, 'missing_state');
 
@@ -177,6 +177,11 @@ export function oidcRoutes(db: Database, config: AppConfig): Router {
       return issueSession(db, config, res, userId, workspace.id, transaction.returnTo);
     }
 
+    if (!config.auth.oidc.autoRegister) {
+      logger.warn('oidc registration disabled', { email, issuer, subject });
+      return fail(res, 'registration_disabled');
+    }
+
     await createOidcUser(db, { email, displayName, issuer, subject });
     // 登录成功不等于获得工作空间权限：不带会话，等待管理员添加
     return res.redirect('/?login_pending=1');
@@ -230,7 +235,7 @@ export function oidcRoutes(db: Database, config: AppConfig): Router {
   });
 
   router.get('/health', async (_req: Request, res: Response) => {
-    if (config.auth.mode !== 'oidc') {
+    if (!config.auth.oidc.enabled) {
       res.json({ enabled: false });
       return;
     }

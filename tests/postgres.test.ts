@@ -1,4 +1,4 @@
-﻿import assert from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import type { Server } from 'node:http';
 import { once } from 'node:events';
@@ -152,11 +152,17 @@ test('PostgreSQL 迁移已应用且表结构可用', async () => {
     "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name",
   );
   const names = tables.map((row) => row.table_name);
-  for (const expected of ['invoices', 'projects', 'workspace_members', 'invoice_events', 'schema_migrations', 'reimbursement_batches']) {
+  for (const expected of ['invoices', 'projects', 'workspace_members', 'invoice_events', 'schema_migrations', 'reimbursement_batches', 'reimbursement_batch_arrivals', 'reimbursement_batch_arrival_allocations']) {
     assert.ok(names.includes(expected), `缺少表 ${expected}`);
   }
   const applied = await db.all<{ name: string }>('SELECT name FROM schema_migrations ORDER BY name');
-  assert.deepEqual(applied.map((row) => row.name), ['0001_init.sql', '0002_oidc.sql', '0003_phase3.sql', '0004_reimbursement_batches.sql']);
+  assert.deepEqual(applied.map((row) => row.name), [
+    '0001_init.sql',
+    '0002_oidc.sql',
+    '0003_phase3.sql',
+    '0004_reimbursement_batches.sql',
+    '0005_batch_arrivals.sql',
+  ]);
 });
 
 test('登录与工作空间上下文', async () => {
@@ -388,4 +394,61 @@ test('PG 上 CSV 导出与跨工作空间隔离保持原规则', async () => {
   assert.equal(batch.status, 404);
   const batchCsv = await request(`/api/reimbursement-batches/${batchId}/csv`, { cookie: isolatedCookie });
   assert.equal(batchCsv.status, 404);
+});
+
+test('PG 批次分次到账、剩余金额与重复提交', async () => {
+  const first = await request(`/api/reimbursement-batches/${batchId}/arrivals`, {
+    method: 'POST',
+    json: {
+      receivedDate: '2025-03-25',
+      amountCents: 10000,
+      transactionRef: 'PG-BANK-1',
+      idempotencyKey: 'pg-arrival-1',
+      allocations: [
+        { invoiceId: 'pg-batch-a', amountCents: 5000 },
+        { invoiceId: 'pg-batch-b', amountCents: 5000 },
+      ],
+    },
+    cookie: adminCookie,
+  });
+  assert.equal(first.status, 201, first.text);
+  assert.equal(first.data.summary.registeredCents, 42400);
+  assert.equal(first.data.summary.arrivedCents, 10000);
+  assert.equal(first.data.summary.pendingArrivalCents, 32400);
+  assert.equal(first.data.arrivals.length, 1);
+
+  const duplicate = await request(`/api/reimbursement-batches/${batchId}/arrivals`, {
+    method: 'POST',
+    json: {
+      receivedDate: '2025-03-25',
+      amountCents: 10000,
+      transactionRef: 'PG-BANK-1',
+      idempotencyKey: 'pg-arrival-1',
+      allocations: [
+        { invoiceId: 'pg-batch-a', amountCents: 5000 },
+        { invoiceId: 'pg-batch-b', amountCents: 5000 },
+      ],
+    },
+    cookie: adminCookie,
+  });
+  assert.equal(duplicate.status, 409);
+
+  const second = await request(`/api/reimbursement-batches/${batchId}/arrivals`, {
+    method: 'POST',
+    json: {
+      receivedDate: '2025-03-26',
+      amountCents: 32400,
+      transactionRef: 'PG-BANK-2',
+      idempotencyKey: 'pg-arrival-2',
+      allocations: [
+        { invoiceId: 'pg-batch-a', amountCents: 5600 },
+        { invoiceId: 'pg-batch-b', amountCents: 26800 },
+      ],
+    },
+    cookie: adminCookie,
+  });
+  assert.equal(second.status, 201, second.text);
+  assert.equal(second.data.summary.arrivedCents, 42400);
+  assert.equal(second.data.summary.pendingArrivalCents, 0);
+  assert.equal(second.data.arrivals.length, 2);
 });

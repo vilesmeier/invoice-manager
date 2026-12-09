@@ -10,6 +10,23 @@ export const REIMBURSEMENT_LABELS: Record<ReimbursementStatus, string> = {
   received: '已到账',
 };
 
+export function reimbursementStatusLabel(
+  status: ReimbursementStatus,
+  reimbursedAmountCents: number | null,
+  arrivedAmountCents: number | null,
+): string {
+  const registered = reimbursedAmountCents ?? 0;
+  const arrived = arrivedAmountCents ?? 0;
+  if (
+    (status === 'reimbursed' || status === 'received') &&
+    arrived > 0 &&
+    arrived < registered
+  ) {
+    return '部分到账';
+  }
+  return REIMBURSEMENT_LABELS[status] ?? status;
+}
+
 export interface ReimbursementState {
   status: ReimbursementStatus;
   reimbursedAmountCents: number | null;

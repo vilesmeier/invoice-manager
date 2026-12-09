@@ -60,7 +60,7 @@ export function createApp({ config, db, queue }: AppDependencies): Express {
 
   app.use('/api/invoices', invoiceRoutes(db, config, queue));
   app.use('/api/projects', projectRoutes(db));
-  app.use('/api/reimbursement-batches', reimbursementBatchRoutes(db));
+  app.use('/api/reimbursement-batches', reimbursementBatchRoutes(db, config));
   app.use('/api/members', memberRoutes(db));
   app.use('/api/mail', mailRoutes(db, config, queue));
   app.use('/api/tokens', tokenRoutes(db));

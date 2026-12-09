@@ -9,6 +9,7 @@ const ERROR_MESSAGES = {
   missing_email: '身份提供商未返回邮箱，无法建立账号。',
   issuer_mismatch: '身份提供商的 issuer 与配置不一致，已拒绝登录。',
   identity_conflict: '该邮箱已绑定其他登录身份，系统不会按邮箱自动合并，请联系管理员处理。',
+  registration_disabled: '该邮箱尚未加入台账，且管理员关闭了 OIDC 自动注册；请联系管理员添加成员。',
   no_workspace_access: '账号已登录，但尚未加入任何工作空间，请联系管理员授权。',
   account_disabled: '账号已停用，请联系管理员。',
 };
@@ -118,8 +119,8 @@ export function renderLogin(root, onSuccess) {
     options.innerHTML = parts.join('');
 
     note.textContent =
-      config.mode === 'oidc'
-        ? '已启用统一登录。本地密码登录默认关闭；如需临时兜底，可设置 LOCAL_LOGIN_ENABLED=true。'
+      config.oidcEnabled
+        ? '已启用统一登录；本地密码登录是否可用由 LOCAL_LOGIN_ENABLED 控制。'
         : '默认管理员由部署时的 ADMIN_EMAIL / ADMIN_PASSWORD 创建。首次登录后请在「成员」中新增账号并修改默认密码。';
 
     const form = document.getElementById('login-form');

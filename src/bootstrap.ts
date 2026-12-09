@@ -38,7 +38,8 @@ export async function bootstrap(db: Database, config: AppConfig): Promise<Bootst
   ]);
 
   let adminCreated = false;
-  const localAdminWanted = config.auth.mode === 'local' || config.auth.localLoginEnabled;
+  // 密码登录关闭时不再创建无法登录的本地管理员；由 OIDC bootstrap 或预置账号负责。
+  const localAdminWanted = config.auth.localLoginEnabled;
   if (!existingAdmin && localAdminWanted) {
     if (config.seed.adminPassword.length < 8) {
       throw new Error('ADMIN_PASSWORD 至少 8 位，请在 .env 中重新配置');
@@ -56,7 +57,7 @@ export async function bootstrap(db: Database, config: AppConfig): Promise<Bootst
     if (config.seed.adminPassword === 'change-me-now') {
       warnings.push('当前使用默认管理员密码，请立刻在 .env 中修改 ADMIN_PASSWORD 并重建管理员，或改用 OIDC 登录。');
     }
-  } else if (!existingAdmin && config.auth.mode === 'oidc') {
+  } else if (!existingAdmin && config.auth.oidc.enabled) {
     warnings.push(
       config.auth.oidc.bootstrapAdmin
         ? 'OIDC 模式且尚无用户：首个成功登录的统一身份用户将自动成为管理员。'

@@ -397,7 +397,11 @@ test('单票到账与纠正后，批次汇总和项目汇总一致', async () =>
   assert.equal(batch.status, 200);
   assert.equal(project.status, 200);
   assert.equal(batch.data.summary.registeredCents, 310000);
-  assert.equal(batch.data.summary.pendingArrivalCents, 210000);
+  assert.equal(batch.data.summary.pendingArrivalCents, 220000);
+  assert.equal(
+    batch.data.invoices.find((item: any) => item.invoiceId === invoices.consistencyK.id).invoice.reimbursementStatusLabel,
+    '部分到账',
+  );
   assert.equal(batch.data.summary.arrivedCents, 90000);
   assert.equal(batch.data.summary.registeredCents, project.data.summary.registeredCents);
   assert.equal(batch.data.summary.pendingArrivalCents, project.data.summary.pendingArrivalCents);

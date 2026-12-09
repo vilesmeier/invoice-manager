@@ -14,7 +14,7 @@ import {
 import type { InvoiceType } from './invoice-number.ts';
 import { findFuzzyDuplicates, findInvoiceByDedupKey, type DuplicateMatch } from './dedupe.ts';
 import {
-  REIMBURSEMENT_LABELS,
+  reimbursementStatusLabel,
   applyReimbursementTransition,
   isReimbursementStatus,
   type ReimbursementStatus,
@@ -284,7 +284,11 @@ function toDto(row: InvoiceJoinedRow): InvoiceDto {
     manualFields: parseJson<string[]>(row.manual_fields_json, []),
     missingFields: computeMissingFields(row),
     reimbursementStatus: row.reimbursement_status,
-    reimbursementStatusLabel: REIMBURSEMENT_LABELS[row.reimbursement_status] ?? row.reimbursement_status,
+    reimbursementStatusLabel: reimbursementStatusLabel(
+      row.reimbursement_status,
+      row.reimbursed_amount_cents,
+      row.arrived_amount_cents,
+    ),
     reimbursedAmountCents: row.reimbursed_amount_cents,
     reimbursementDate: row.reimbursement_date,
     arrivalDate: row.arrival_date,
