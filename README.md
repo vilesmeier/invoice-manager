@@ -128,10 +128,22 @@ OCR_TIMEOUT_MS=180000
 
 ## 文档
 
-在线文档：<https://vilesmeier.github.io/invoice-manager/>
+在线文档：<https://vilesmeier.github.io/invoice-manager/>（部署完成后以工作流输出的 `page_url` 为准）
 
-文档源在 [`docs/`](docs/) 目录，使用 MkDocs Material 构建，推送到 GitHub `master` 后由
-[文档工作流](.github/workflows/docs.yml) 自动发布到 `gh-pages`。本地预览：
+文档源在 [`docs/`](docs/) 目录，使用 MkDocs Material 构建。GitHub Actions 工作流
+[`mkdocs-pages.yml`](.github/workflows/mkdocs-pages.yml) 在 PR 指向 `master` 时运行
+`mkdocs build --strict`；推送到 `master` 后构建并部署到 GitHub Pages（不使用 `gh-pages` 分支）。
+
+### 首次启用 GitHub Pages
+
+1. 打开仓库 **Settings → Pages**；
+2. 在 **Build and deployment → Source** 选择 **GitHub Actions**；
+3. 推送 `master`，或到 **Actions → Deploy MkDocs to GitHub Pages → Run workflow** 手动运行；
+   只有 `master` 上的运行会部署；
+4. 在运行详情的 `build` / `deploy` job 查看日志，`deploy` 输出的 `page_url` 即站点地址。
+
+后续修改 `docs/**`、`mkdocs.yml`、`requirements-docs.txt` 或该工作流会自动构建部署。
+需要重新部署时，在 Actions 中重新运行该工作流即可。本地预览：
 
 ```bash
 python -m venv .venv

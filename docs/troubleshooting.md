@@ -138,10 +138,10 @@ docker compose logs -f invoice-ledger     # Docker
 | 症状 | 检查 | 恢复 |
 | --- | --- | --- |
 | `mkdocs build --strict` 失败 | 新增页面是否登记 `nav`；链接/锚点/截图是否存在 | 按提示修复，不要关闭 strict |
-| 文档工作流没有运行 | 是否推送 `master` 且改动命中 `docs/**`、`mkdocs.yml`、`requirements-docs.txt` | 手动触发 `workflow_dispatch` |
-| GitHub Pages 显示 404 | Pages Source 是否设为 `gh-pages` 分支根目录 | 在 Settings → Pages 配置 |
-| 推送 gh-pages 权限不足 | Actions 的 Workflow permissions 是否允许写 | 改为 Read and write |
-| 站点链接指向错误域名 | `site_url` 与自定义域名不一致 | 修改 `mkdocs.yml` 的 `site_url` |
+| 文档工作流没有运行 | 是否推送 `master` 且改动命中 `docs/**`、`mkdocs.yml`、`requirements-docs.txt` 或工作流文件 | 手动触发 `workflow_dispatch`，仅 master 部署 |
+| GitHub Pages 显示 404 | Settings → Pages → Source 是否设为 **GitHub Actions** | 改为 GitHub Actions 后重新运行工作流 |
+| 部署 job 报 Pages 未启用 | 仓库 Pages 是否已启用，`github-pages` 环境是否允许部署 | 启用 Pages；检查环境与 `pages: write` / `id-token: write` |
+| 站点链接指向错误域名 | `site_url` 与实际 Pages 地址不一致 | 修改 `mkdocs.yml` 的 `site_url` |
 | 中文搜索找不到内容 | 页面是否在 `nav` 中、是否被 `exclude_docs` 排除 | 补 nav；重新构建 |
 
 文档构建与发布流程见[参与开发](development.md)。

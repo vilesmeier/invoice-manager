@@ -113,10 +113,10 @@ docs/
 - 搜索使用 `search` 插件（中文 + 英文），本地可用「部分到账」「MCP」等关键词验证：
   启动 `mkdocs serve` 后在搜索框输入「部分到账」，应能定位到批次页。
 
-推送 `docs/**`、`mkdocs.yml` 或 `requirements-docs.txt` 到 `master` 后，
-[`.github/workflows/docs.yml`](https://github.com/vilesmeier/invoice-manager/blob/master/.github/workflows/docs.yml)
-会执行 strict 构建并运行 `mkdocs gh-deploy`，把站点发布到 `gh-pages` 分支。
-该工作流只在 GitHub（`github.server_url == 'https://github.com'`）上执行，Gitea 侧会跳过。
+PR 指向 `master` 时，[`mkdocs-pages.yml`](https://github.com/vilesmeier/invoice-manager/blob/master/.github/workflows/mkdocs-pages.yml)
+只执行 strict 构建；推送到 `master` 后，构建成功再部署到 GitHub Pages。手动 `workflow_dispatch`
+也只在 `master` 上部署。该工作流只在 GitHub（`github.server_url == 'https://github.com'`）上执行，
+Gitea 侧会跳过。首次启用需要在仓库 Settings → Pages 把 Source 设为 **GitHub Actions**，不使用 `gh-pages` 分支。
 
 应用镜像走另一条链路：Gitea 的镜像工作流只同步分支/tag 到 GitHub，应用 Release 在 GitHub 手动创建；
 Release 发布后触发 `.github/workflows/docker-publish.yml` 构建 GHCR 镜像。文档发布与应用镜像发布互不影响。

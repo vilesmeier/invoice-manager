@@ -5,8 +5,9 @@
 #   pip install -r requirements-docs.txt
 #   mkdocs serve                                    # http://127.0.0.1:8000/invoice-manager/
 #
-# 发布：推送到 GitHub 的 master 分支后，由 .github/workflows/docs.yml 执行
-# `mkdocs gh-deploy`，把站点推送到 gh-pages 分支。
+# 发布：推送到 GitHub 的 master 分支后，由 .github/workflows/mkdocs-pages.yml
+# 使用 GitHub Pages 官方 Actions 构建并部署（Source = GitHub Actions，不使用 gh-pages 分支）。
+# 首次启用步骤见 README「文档」章节。
 #
 # 自定义域名：把 site_url 改成实际地址（例如
 # https://docs.example.com/invoice-manager/），并在 GitHub Pages 中配置域名。
