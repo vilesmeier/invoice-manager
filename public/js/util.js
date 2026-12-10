@@ -8,6 +8,7 @@ export function esc(value) {
     .replace(/'/g, '&#39;');
 }
 
+/** 整数分 → 千分位金额文本（不含货币符号）。 */
 export function fmtMoney(cents) {
   if (cents === null || cents === undefined || Number.isNaN(Number(cents))) return '—';
   const value = Math.trunc(Number(cents));
@@ -20,9 +21,10 @@ export function fmtMoney(cents) {
   return `${negative ? '-' : ''}${yuan}.${fraction}`;
 }
 
+/** 整数分 → 带 ¥ 的金额文本。负数写成 -¥1,234.00。 */
 export function moneyText(cents) {
   if (cents === null || cents === undefined) return '—';
-  return cents < 0 ? `-¥${fmtMoney(Math.abs(cents))}` : `¥${fmtMoney(cents)}`;
+  return Number(cents) < 0 ? `-¥${fmtMoney(Math.abs(Number(cents)))}` : `¥${fmtMoney(cents)}`;
 }
 
 export function centsFromYuan(value, field = '金额') {
@@ -35,7 +37,8 @@ export function centsFromYuan(value, field = '金额') {
   }
   const negative = normalized.startsWith('-');
   const [intPart, fracPart = ''] = normalized.replace('-', '').split('.');
-  const cents = Number.parseInt(intPart, 10) * 100 + Number.parseInt((fracPart + '00').slice(0, 2), 10);
+  const cents =
+    Number.parseInt(intPart, 10) * 100 + Number.parseInt((fracPart + '00').slice(0, 2), 10);
   return negative ? -cents : cents;
 }
 
@@ -50,10 +53,15 @@ export function todayIso() {
   return new Date(now.getTime() - offset).toISOString().slice(0, 10);
 }
 
+export function formatDate(iso) {
+  if (!iso) return '—';
+  return String(iso).slice(0, 10);
+}
+
 export function formatDateTime(iso) {
   if (!iso) return '—';
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
+  if (Number.isNaN(date.getTime())) return String(iso);
   return date.toLocaleString('zh-CN', {
     year: 'numeric',
     month: '2-digit',
@@ -63,17 +71,30 @@ export function formatDateTime(iso) {
   });
 }
 
+export function formatBytes(bytes) {
+  const value = Number(bytes ?? 0);
+  if (!Number.isFinite(value) || value <= 0) return '0 KB';
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+  return `${(value / 1024 / 1024).toFixed(1)} MB`;
+}
+
+export function initials(name) {
+  const text = String(name ?? '').trim();
+  if (!text) return '·';
+  return text.slice(0, 1).toUpperCase();
+}
+
 let toastTimer = null;
 export function toast(message, type = 'info') {
   const el = document.getElementById('toast');
   if (!el) return;
   el.textContent = message;
-  el.className = `toast${type === 'error' ? ' error' : ''}`;
+  el.className = `toast toast-${type}`;
   el.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     el.hidden = true;
-  }, 3200);
+  }, type === 'error' ? 4600 : 3200);
 }
 
 export function badge(status, label) {
@@ -86,7 +107,7 @@ export function sourceBadge(source) {
     text_layer: 'PDF 文字层',
     ocr: 'DeepSeek OCR',
     vision: '视觉模型',
-    manual: '人工',
+    manual: '人工录入',
   };
   return `<span class="badge badge-${esc(source)}">${esc(labels[source] ?? source)}</span>`;
 }
@@ -101,7 +122,42 @@ export function debounce(fn, delay = 280) {
 
 export function parseHash() {
   const raw = (location.hash || '#/inbox').replace(/^#/, '');
-  const path = raw || '/inbox';
+  const [pathPart, queryPart = ''] = raw.split('?');
+  const path = pathPart || '/inbox';
   const segments = path.split('/').filter(Boolean);
-  return { path, segments };
+  const params = new URLSearchParams(queryPart);
+  return { path, segments, params };
+}
+
+export function sumCents(items, pick = (item) => item.totalCents) {
+  return items.reduce((total, item) => total + Number(pick(item) ?? 0), 0);
+}
+
+/** 复制文本；优先使用 Clipboard API，失败时回退到隐藏 textarea。 */
+export async function copyText(text) {
+  const value = String(text ?? '');
+  if (!value) throw new Error('没有可复制的内容');
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+  } catch {
+    // 继续尝试兼容方案
+  }
+  const area = document.createElement('textarea');
+  area.value = value;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.top = '-1000px';
+  document.body.appendChild(area);
+  area.select();
+  const ok = document.execCommand?.('copy');
+  area.remove();
+  if (!ok) throw new Error('复制失败，请手动选择票号');
+  return true;
+}
+
+export function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
