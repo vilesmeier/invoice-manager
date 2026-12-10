@@ -141,6 +141,7 @@ nav:
   - 排障与版本:
       - 故障排查: troubleshooting.md
       - 版本与验证状态: releases/index.md
+      - v0.4.2: releases/v0.4.2.md
       - v0.4.1: releases/v0.4.1.md
       - v0.3.0: releases/v0.3.0.md
       - v0.2.0: releases/v0.2.0.md
