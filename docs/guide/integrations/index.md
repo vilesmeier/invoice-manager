@@ -23,7 +23,7 @@
 | 集成 | 最短验证 |
 | --- | --- |
 | OIDC | `GET /api/auth/oidc/health` 返回 issuer 与 PKCE；完成一次登录与成员授权 |
-| IMAP | 设置页「测试连接」成功；「立即同步」出现导入记录 |
+| IMAP | 设置页「测试连接」成功；「立即同步」出现同步历史 |
 | OCR | 上传 `samples/scanned-catering.pdf`，字段来源出现 `ocr` |
 | MCP | 桥接启动后列出 5 个工具；调用 `pending_arrivals` 返回数据 |
 | 助手 | `GET /api/assistant/status` 返回 `enabled`；提问能得到台账答案 |

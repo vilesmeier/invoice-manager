@@ -103,12 +103,13 @@ docs/
   troubleshooting.md         故障排查
   releases/                  版本与验证状态、发布说明
   验收报告.md 等             历史验收记录
-  assets/screenshots/        截图（合成数据）
+  assets/screenshots/        历史验收截图（合成数据）
+  assets/ui-redesign/        v0.4.2 财务工作台截图（合成数据）
 ```
 
 - 新增页面后要在 `mkdocs.yml` 的 `nav` 中登记，否则 `--strict` 会因未在导航中的文件而失败；
 - `docs/superpowers/` 是开发过程记录，已在 `exclude_docs` 中排除，不会进入站点；
-- 截图放在 `docs/assets/screenshots/`，用相对路径引用，替代文字要说明画面内容；
+- 当前界面截图放在 `docs/assets/ui-redesign/`；历史验收截图保留在 `docs/assets/screenshots/`。使用相对路径，替代文字要说明画面内容；
 - 中文标题生成锚点时使用了 `pymdownx.slugs`，`#4-环境变量` 这类链接可直接使用；
 - 搜索使用 `search` 插件（中文 + 英文），本地可用「部分到账」「MCP」等关键词验证：
   启动 `mkdocs serve` 后在搜索框输入「部分到账」，应能定位到批次页。

@@ -78,9 +78,13 @@ OCR_TIMEOUT_MS=180000
 失败不会停留在「识别中」。重新识别是幂等的；多次失败时直接手工录入并确认即可。
 更多排查见[故障排查](../troubleshooting.md)。
 
-![扫描件待核对](../assets/screenshots/09-ocr-inbox.png)
+识别失败不会停留在「识别中」；下面两张截图来自 OCR 关闭的验收实例，展示扫描件识别失败后的手工补录入口：
 
-![OCR 核对：字段来源标记](../assets/screenshots/10-ocr-detail.png)
+![台账识别失败筛选：扫描件仍可打开](../assets/ui-redesign/ocr-failed-ledger-1440.png)
+
+![识别失败详情：缺失字段标记与手工补录入口](../assets/ui-redesign/ocr-failed-detail-1440.png)
+
+启用 OCR 后，核对页字段旁会显示「DeepSeek OCR」来源；OCR 与文字层冲突时，候选值会直接出现在字段下方。
 
 ## 隐私与合规
 
@@ -97,4 +101,4 @@ OCR_TIMEOUT_MS=180000
 
 - OCR 按服务商计费规则计费，上传前请评估扫描件数量。
 - 单个 PDF 默认最多 5 页、10 MB；超出限制的文件在上传阶段就会被拒绝。
-- OCR 只补齐票面字段，不做审批、查重或记账决策；确认入账仍由人工完成。
+- OCR 只补齐票面字段，不做审批、查重或记账决策；确认并入账仍由人工完成。

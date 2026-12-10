@@ -3,13 +3,29 @@
 面向个人与小团队的中文、自托管发票台账。优先支持中国数电发票与增值税电子发票 PDF，
 把「上传 → 识别 → 核对 → 归类 → 查重 → 报销 → 到账 → 汇总 → 导出」做成一条闭环。
 
-当前版本：**v0.4.1**——在 PostgreSQL / OIDC / DeepSeek OCR API 之上，新增邮箱自动导入、只读 MCP Server、
-内置台账助手，以及报销批次分次到账与财务交付包；
-SQLite 仍是默认模式，应用默认只监听 `127.0.0.1`。
+当前版本：**v0.4.2**——财务工作台 UI 重写。界面围绕高频核对与批量处理重新设计：
+浅灰纸感底、深墨文字、松墨绿单一强调色；桌面侧栏 / 紧凑图标栏 / 移动底部导航；
+台账筛选分页持久化、发票原件与字段并排核对、项目与报销批次统一四类金额口径。
+原有数据库、API 与权限行为不变，SQLite 仍是默认模式，应用默认只监听 `127.0.0.1`。
 
-![台账](docs/assets/screenshots/02-inbox.png)
+![台账](docs/assets/ui-redesign/ledger-1440.png)
 
 ## 已实现
+
+### 财务工作台 UI（v0.4.2）
+
+- **设计系统**：统一的按钮、表单、状态徽标、间距、字号和等宽数字规范；票号可复制，金额右对齐。
+- **框架与导航**：桌面侧栏、901–1199px 图标栏、≤900px 顶部工作空间 / 当前位置 + 底部五格导航；
+  管理员成员 / 设置入口与普通成员权限分离。
+- **台账**：上传作为主操作；搜索、快捷筛选、可展开高级筛选、生效条件芯片；每页 10 / 20 / 50；
+  筛选与分页写入 sessionStorage，从详情返回后恢复；选中后浮出批量栏，显示逐票清单与影响张数。
+- **核对**：桌面原件与字段并排，移动端切换；字段来源、冲突候选、缺失标记和重复提醒贴近字段；
+  确认 / 重新识别 / 报销 / 到账动作随状态显示。
+- **项目与批次**：统一票面合计、登记报销、待到账、实际到账四类口径；项目金额卡可筛选票据；
+  新增批次总览页，草稿、登记、分次到账和四种导出均有清晰入口。
+- **可访问性**：表单标签、键盘焦点、原生对话框焦点管理、Esc 关闭回到触发元素；空态、加载骨架和失败重试。
+
+详见 [v0.4.2 发布说明](docs/releases/v0.4.2.md) 与 [UI 重写验收记录](docs/验收记录-UI重写.md)。
 
 ### 发票台账（第一阶段）
 
@@ -43,7 +59,7 @@ SQLite 仍是默认模式，应用默认只监听 `127.0.0.1`。
 
 ### 邮箱自动导入（3A）
 
-- 每个工作空间可配置一个 IMAP 邮箱与文件夹，支持测试连接、定时/立即同步、暂停与导入记录。
+- 每个工作空间可配置一个 IMAP 邮箱与文件夹，支持测试连接、定时/立即同步、暂停与同步历史。
 - 只读同步（不改变邮件已读状态），只保存 UIDVALIDITY/UID、Message-ID、主题、发件人与日期等元数据。
 - 复用上传的校验、独立原件存储、识别队列与查重；发票来源显示为「邮箱」。
 - 按邮件/文件夹/UIDVALIDITY/UID/附件标识记录进度，重复同步幂等；失败附件可单独重试。
@@ -118,13 +134,20 @@ OCR_TIMEOUT_MS=180000
 
 ## 界面
 
-| 台账 | 核对（原件 + 字段） |
+| 台账工作台 | 核对（原件 + 字段） |
 | --- | --- |
-| ![台账](docs/assets/screenshots/02-inbox.png) | ![核对](docs/assets/screenshots/03-detail.png) |
+| ![台账](docs/assets/ui-redesign/ledger-1440.png) | ![核对](docs/assets/ui-redesign/detail-focus-1440.png) |
 
-| OCR 扫描件核对 | 项目汇总 |
+| 报销批次 | 移动端台账 |
 | --- | --- |
-| ![OCR](docs/assets/screenshots/10-ocr-detail.png) | ![项目](docs/assets/screenshots/11-project-summary-phase2.png) |
+| ![批次详情](docs/assets/ui-redesign/batch-detail-1440.png) | ![移动端台账](docs/assets/ui-redesign/ledger-mobile-list-390.png) |
+
+| 项目台账 | 助手 |
+| --- | --- |
+| ![项目台账](docs/assets/ui-redesign/project-detail-1440.png) | ![助手](docs/assets/ui-redesign/assistant-1440.png) |
+
+更多页面：登录、成员、设置、批次总览和 1024 / 390 两档截图见
+[UI 重写验收记录](docs/验收记录-UI重写.md#4-截图)。
 
 ## 文档
 
@@ -157,7 +180,8 @@ mkdocs serve                  # http://127.0.0.1:8000/invoice-manager/
 - 新手：[快速开始](docs/quickstart.md) · [手动上传](docs/guide/upload.md)
 - 部署：[部署指南](docs/部署.md) · [GHCR 镜像](docs/deploy/ghcr.md) · [配置参考](docs/configuration.md)
 - 集成：[OIDC](docs/guide/oidc.md) · [DeepSeek OCR](docs/guide/ocr.md) · [MCP](docs/guide/mcp.md) · [助手](docs/guide/assistant.md)
-- 排障与版本：[故障排查](docs/troubleshooting.md) · [版本与验证状态](docs/releases/index.md)
+- 排障与版本：[故障排查](docs/troubleshooting.md) · [版本与验证状态](docs/releases/index.md) · [v0.4.2 发布说明](docs/releases/v0.4.2.md)
+- UI 验收：[UI 重写验收记录](docs/验收记录-UI重写.md) · [截图目录](docs/assets/ui-redesign/)
 
 ## 测试与验收
 
@@ -169,7 +193,9 @@ npm run verify-backup
 ```
 
 PostgreSQL 测试需要专用测试库；容器、代理与测试库配置见[测试指南](docs/testing.md)。
-v0.4.1 的实测结果、待联调项与历史版本见[版本与验证状态](docs/releases/index.md)。
+v0.4.2 的实测结果、待联调项与历史版本见[版本与验证状态](docs/releases/index.md)。
+本版本实际运行：`npm run typecheck` 通过，`npm run test:e2e` 78 / 78，
+并在 Chromium 1440 / 1024 / 390 三档视口完成管理员与成员流程验收。
 
 ## 配置
 
@@ -223,6 +249,9 @@ requirements-docs.txt  文档站构建依赖
 - 单实例部署；SQLite 模式不支持多副本同时写入。
 - 票面解析按常见版式启发式提取，复杂版式可能需要人工修正。
 - 报销批次已支持分次到账、更正/撤销与财务交付包；审批流、自动对账、Excel 模板、合并打印 PDF、审批通知尚未实现；视觉模型未接入。
+- v0.4.2 的 UI 在 Chromium 桌面 / 平板 / 手机视口模拟验收，未覆盖真实 iOS / Android 设备与 Safari；
+  生产静态资源缓存为 1 小时且文件名未做内容哈希，升级后需清理 CDN / 代理缓存。
+- OIDC 真实 IdP、IMAP 实际同步与外部 MCP 客户端未在本次 UI 浏览器验收中联调。
 
 ## 许可证与归属
 

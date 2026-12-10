@@ -72,7 +72,7 @@
 2. 台账搜索、快捷筛选、展开高级筛选、移除筛选芯片、空结果清空、页码切换、每页数量切换。
 3. 从台账进入详情，再返回：页码、每页数量与筛选条件保留。
 4. 通过界面选择并上传一份新增合成 PDF；上传结果为“已收件”，并显示核对入口。
-5. 详情中修改票号、日期、销售方与三项金额 → 保存 → 确认入账 → 归入“2025 年 Q1 差旅报销”。
+5. 详情中修改票号、日期、销售方与三项金额 → 保存 → 确认并入账 → 归入“2025 年 Q1 差旅报销”。
 6. 台账中复制票号（成功提示）。
 7. 项目台账中选择两张已确认、未报销发票 → 批量栏显示已选清单与影响张数 → 创建草稿批次。
 8. 批次改名、把一张票的计划金额从 520.00 改为 500.00、保存金额 → 登记报销 → 第一笔 300.00 到账（部分到账）→ 第二笔 450.00 到账（结清）。
@@ -102,6 +102,8 @@ E2E 使用临时数据目录启动真实 HTTP 服务，覆盖上传、识别、�
 
 ## 4. 截图
 
+本次共生成 30 张截图；下面列出关键页面，完整文件见 `docs/assets/ui-redesign/`。
+
 ### 台账
 ![台账 1440](assets/ui-redesign/ledger-1440.png)
 ![台账完整 1440](assets/ui-redesign/ledger-full-1440.png)
@@ -109,6 +111,7 @@ E2E 使用临时数据目录启动真实 HTTP 服务，覆盖上传、识别、�
 ![台账 1024](assets/ui-redesign/ledger-1024.png)
 ![台账 390](assets/ui-redesign/ledger-390.png)
 ![移动端票据列表 390](assets/ui-redesign/ledger-mobile-list-390.png)
+![识别失败筛选 1440](assets/ui-redesign/ocr-failed-ledger-1440.png)
 
 ### 核对详情
 ![核对详情 1440](assets/ui-redesign/detail-1440.png)
@@ -117,6 +120,7 @@ E2E 使用临时数据目录启动真实 HTTP 服务，覆盖上传、识别、�
 ![核对详情 1024](assets/ui-redesign/detail-1024.png)
 ![移动端核对字段 390](assets/ui-redesign/detail-mobile-fields-390.png)
 ![移动端原件 390](assets/ui-redesign/detail-mobile-original-390.png)
+![识别失败与手工补录 1440](assets/ui-redesign/ocr-failed-detail-1440.png)
 
 ### 其他页面
 ![登录 1440](assets/ui-redesign/login-1440.png)
@@ -124,6 +128,7 @@ E2E 使用临时数据目录启动真实 HTTP 服务，覆盖上传、识别、�
 ![项目台账 1440](assets/ui-redesign/project-detail-1440.png)
 ![报销批次 1440](assets/ui-redesign/batches-1440.png)
 ![批次详情 1440](assets/ui-redesign/batch-detail-1440.png)
+![到账更正对话框 1440](assets/ui-redesign/arrival-dialog-1440.png)
 ![成员 1440](assets/ui-redesign/members-1440.png)
 ![设置 1440](assets/ui-redesign/settings-1440.png)
 ![助手 1440](assets/ui-redesign/assistant-1440.png)
