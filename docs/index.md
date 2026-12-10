@@ -137,8 +137,6 @@
 
 ## 许可证
 
-本项目代码以 MIT 许可证发布。票面字段与查重规则的设计参考了
-[stone16/Invoice-Manager](https://github.com/stone16/Invoice-Manager)，未直接复制其 Python 代码；
-合成票据内嵌 Noto Sans SC 字体子集（SIL OFL 1.1）。详见
-[NOTICE](https://github.com/vilesmeier/invoice-manager/blob/master/NOTICE.md) 与
-[参考项目复用说明](参考项目复用说明.md)。
+本项目代码以 MIT 许可证发布。合成票据内嵌 Noto Sans SC 字体子集（SIL OFL 1.1）。
+第三方依赖与字体的许可信息见
+[NOTICE](https://github.com/vilesmeier/invoice-manager/blob/master/NOTICE.md)。
